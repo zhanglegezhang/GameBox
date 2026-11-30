@@ -600,5 +600,97 @@ console.log('[T22] 炸弹波及道具收集');
   check('爆炸反馈仍在', G.particles.length === 96 && G.rings.length === 2);
 }
 
+console.log('[T23] 同批增减行按净额结算');
+const powerups = kinds => kinds.map(kind => ({ kind }));
+for (const kinds of [['p2', 'm2'], ['m2', 'p2']]) {
+  G.restart();
+  put(G.board, 0, 1, '顶行');
+  put(G.board, 23, 2, '底行');
+  const before = JSON.stringify(G.board);
+  G.applyPowerups(powerups(kinds));
+  check(kinds.join('、') + ' 净零保留原棋盘和分数', JSON.stringify(G.board) === before && G.lines === 0 && G.score === 0);
+  check(kinds.join('、') + ' 净零不产生道具提示、粒子或增行动画', !G.labels.length && !G.particles.length && !G.animBusy());
+}
+{
+  G.restart();
+  put(G.board, 2, 0, '挤出');
+  put(G.board, 3, 0, '保留');
+  G.applyPowerups(powerups(['p2', 'p2', 'm1']));
+  const pattern = G.board.slice(-3).map(row => row.flatMap((c, x) => c ? [x] : []).join(','));
+  check('净增三行连续交错且只挤出三行', pattern.join('|') === '0,2,4,6,8,10|1,3,5,7,9,11|0,2,4,6,8,10' && G.board[0][0]?.c === '保留');
+  check('净增三行不计消行分，仅产生一次道具提示', G.lines === 0 && G.score === 0 && G.labels.length === 1);
+}
+for (const kinds of [['m4', 'p1', 'up'], ['up', 'p1', 'm4']]) {
+  G.restart();
+  G.lines = 20; G.level = 3;
+  put(G.board, 17, 2, 'A');
+  put(G.board, 20, 3, 'B');
+  put(G.board, 23, 4, '保护行', 'fill');
+  G.applyPowerups(powerups(kinds));
+  check(kinds.join('、') + ' 净减三行跳过空行及带道具行，实际消两行',
+    G.lines === 22 && G.board.flat().filter(Boolean).length === 1 && G.board[23][4]?.pw === 'fill');
+  check(kinds.join('、') + ' 独立减速后按两行和有效等级计分', G.level === 2 && G.levelDrop === 1 && G.score === 600);
+}
+{
+  G.restart();
+  for (let y = 18; y < 24; y++) put(G.board, y, 2, '保留' + y);
+  G.applyPowerups(powerups(['m4', 'p1', 'm2']));
+  check('净减五行只移除五个最低可消行，分数按四行加一行',
+    G.board[23][2]?.c === '保留18' && G.lines === 5 && G.score === 1600);
+}
+
+console.log('[T24] 普通消行、炸弹与补充链各自的实际批次');
+for (const [left, right] of [['m1', 'p1'], ['p1', 'm1']]) {
+  G.restart();
+  for (let x = 0; x < 10; x++) put(G.board, 23, x, 'A');
+  G.board[23][1].pw = left;
+  G.board[23][8].pw = right;
+  put(G.board, 4, 3, '上方格');
+  G.piece = { type: 'O', rot: 0, x: 10, y: 22, pw: null };
+  G.lockPiece();
+  const clearedOnlyBottom = G.clearing?.rows.join(',') === '23';
+  if (clearedOnlyBottom) G.resolveClear();
+  // 原上方格和 O 的上半部分各下移一行，其余位置都应为空。
+  const remaining = G.board.flatMap((row, y) => row.flatMap((cell, x) => cell ? [[x, y, cell.c, cell.pw || null]] : []));
+  const expected = [[3, 5, '上方格', null], [10, 23, rules.COLORS.O, null], [11, 23, rules.COLORS.O, null]];
+  check('同一满行左 ' + left + ' 右 ' + right + ' 仅原行消除，盘面正确且得 100 分',
+    clearedOnlyBottom && JSON.stringify(remaining) === JSON.stringify(expected) && G.lines === 1 && G.score === 100);
+}
+for (const [first, second] of [['p1', 'm1'], ['m1', 'p1']]) {
+  G.restart();
+  // O 正好填上两行右侧缺口，两个行数道具分别位于不同满行。
+  for (const y of [22, 23]) for (let x = 0; x < 10; x++) put(G.board, y, x, 'A');
+  G.board[22][1].pw = first;
+  G.board[23][2].pw = second;
+  put(G.board, 4, 0, '剩余格');
+  G.piece = { type: 'O', rot: 0, x: 10, y: 22, pw: null };
+  G.lockPiece();
+  check('真实落盘同时填满两行', G.clearing?.rows.join(',') === '22,23');
+  G.resolveClear();
+  check(first + '/' + second + ' 跨行抵消，只结算原始双行及其分数',
+    G.lines === 2 && G.score === 300 && G.combo === 0 && G.board[6][0]?.c === '剩余格');
+}
+{
+  G.restart();
+  put(G.board, 0, 0, '顶行');
+  put(G.board, 21, 3, 'A', 'p2');
+  put(G.board, 22, 3, 'B', 'm2');
+  G.piece = { type: 'O', rot: 0, x: 4, y: 22, pw: { sy: 0, sx: 0, kind: 'bomb' } };
+  G.lockPiece();
+  check('落地炸弹同次波及的增减行抵消，原爆炸仍生效',
+    G.rings.length === 2 && G.board[0][0]?.c === '顶行' && !G.board[21][3] && !G.board[22][3] && G.lines === 0 && G.score === 0);
+}
+{
+  G.restart();
+  for (const y of [21, 22]) for (let x = 0; x < G.COLS - 1; x++) put(G.board, y, x, 'A');
+  G.board[21][0].pw = 'p1'; G.board[21][1].pw = 'm2';
+  G.board[22][0].pw = 'm1'; G.board[22][1].pw = 'p2';
+  put(G.board, 19, 4, '供第一步消除');
+  G.applyFillChain(G.COLS - 1, 21);
+  runFill();
+  check('补充链两次补满分别净减一、净增一，各次原始消行照常计分',
+    G.lines === 3 && G.score === 300 && !G.fillActive && !G.fillPending && G.board[23].filter(Boolean).length >= 6);
+}
+
 console.log(`\n结果：通过 ${pass}，失败 ${fail}`);
 process.exit(fail ? 1 : 0);

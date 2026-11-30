@@ -108,17 +108,17 @@ const JellyRules = (() => {
     pwBaseCache.set(key, base);
     return base;
   }
-  // 视觉样式：color = 文字/图标颜色，glow = 闪光颜色；rows = 额外消除的行数
+  // rowDelta 是道具触发时对棋盘行数的影响，同一批次直接求和。
   const PW_STYLE = {
-    up: { text: '', color: '#4ade80', glow: '#22c55e', rows: 0 },
-    m1: { text: '-1', color: '#ffffff', glow: '#facc15', rows: 1 },
-    m2: { text: '-2', color: '#dcfce7', glow: '#86efac', rows: 2 },
-    m3: { text: '-3', color: '#bbf7d0', glow: '#4ade80', rows: 3 },
-    m4: { text: '-4', color: '#86efac', glow: '#22c55e', rows: 4 },
-    bomb: { text: '', color: '#a3e635', glow: '#a3e635', rows: 0 },
-    fill: { text: '', color: '#fffaf0', glow: '#ffe9b0', rows: 0 },
-    p1: { text: '+1', color: '#ffffff', glow: '#ff6b6b', rows: 0 },
-    p2: { text: '+2', color: '#ffffff', glow: '#ef4444', rows: 0 }
+    up: { text: '', color: '#4ade80', glow: '#22c55e', rowDelta: 0 },
+    m1: { text: '-1', color: '#ffffff', glow: '#facc15', rowDelta: -1 },
+    m2: { text: '-2', color: '#dcfce7', glow: '#86efac', rowDelta: -2 },
+    m3: { text: '-3', color: '#bbf7d0', glow: '#4ade80', rowDelta: -3 },
+    m4: { text: '-4', color: '#86efac', glow: '#22c55e', rowDelta: -4 },
+    bomb: { text: '', color: '#a3e635', glow: '#a3e635', rowDelta: 0 },
+    fill: { text: '', color: '#fffaf0', glow: '#ffe9b0', rowDelta: 0 },
+    p1: { text: '+1', color: '#ffffff', glow: '#ff6b6b', rowDelta: 1 },
+    p2: { text: '+2', color: '#ffffff', glow: '#ef4444', rowDelta: 2 }
   };
 
   // 随机决定一个方块是否带道具、带哪种、在哪一格（记为 rot=0 时的形状内坐标）。

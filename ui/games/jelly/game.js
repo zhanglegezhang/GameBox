@@ -816,92 +816,85 @@
     spawnParticles(samples);
     sfx.power(count);
     flash = Math.max(flash, 0.3);
-    shake.amp = Math.max(shake.amp, 3 + count);
+    shake.amp = Math.max(shake.amp, 3 + Math.min(count, 4));
     shake.t = shake.life = Math.max(shake.t, 130);
   }
 
-  // 特殊道具：被消掉后立即生效。按被消掉的顺序依次执行
+  // 一次满行消除、一次爆炸或补充链中的一次消行，各自传入一批道具。
   function applyPowerups(list) {
-    const pending = list.slice();
-    let guard = 0;
+    let netRows = 0;
     let rank = 0;
-    while (pending.length && guard++ < 24) {
-      const p = pending.shift();
+    for (const { kind } of list) {
+      const style = PW_STYLE[kind];
+      if (!style) continue;
+      netRows += style.rowDelta;
+      if (kind !== 'up') continue;
+
       rank += 1;
-      const st = PW_STYLE[p.kind];
-      if (!st) continue;
-      if (p.kind === 'up') {
-        const before = level;
-        levelDrop += 1;
-        recalcLevel(false);
-        pushLabel({
-          text: '减速！等级 -1',
-          sub: before > 1 ? 'LV ' + before + ' → ' + level : '已是最低等级',
-          color: st.color,
-          size: 1.05,
-          row: Math.max(0.6, 6.5 - rank),
-          delay: 150 * rank
-        });
-        sfx.power(0);
-        continue;
-      }
-      if (p.kind === 'p1' || p.kind === 'p2') {
-        const n = p.kind === 'p1' ? 1 : 2;
-        applyAddRows(n);
-        pushLabel({
-          text: '+' + n + ' 行！',
-          sub: '底部新增交错行',
-          color: st.color,
-          size: 1.15,
-          row: Math.max(0.6, 7 - rank),
-          delay: 150 * rank
-        });
-        continue;
-      }
-      const m = st.rows;
-      // 从最底行往上挑 m 个「有方块且不含道具」的行；带道具的行原样保留（道具不触发，随上方一起下移），
-      // 空行跳过（消空行等于没消，不计数不计分）。不够 m 行时能消多少消多少
-      const bottom = [];
-      for (let y = ROWS - 1; y >= 0 && bottom.length < m; y--) {
-        let filled = 0;
-        let hasPw = false;
-        for (let x = 0; x < COLS; x++) {
-          const c = board[y][x];
-          if (!c) continue;
-          filled += 1;
-          if (c.pw) { hasPw = true; break; }
-        }
-        if (filled > 0 && !hasPw) bottom.push(y);
-      }
-      if (!bottom.length) continue;
-      const extra = [];
-      bottom.forEach((y) => {
-        for (let x = 0; x < COLS; x++) {
-          const cell = board[y][x];
-          if (!cell) continue;
-          extra.push({ x, y, c: cell.c });
-          board[y][x] = null;
-        }
-      });
-      removeRows(bottom);
-      const k = bottom.length;
-      lines += k;
-      const gain = (SCORES[k] || 0) * level;
-      score += gain;
+      const before = level;
+      levelDrop += 1;
+      recalcLevel(false);
       pushLabel({
-        text: '道具：再消 ' + k + ' 行' + (k < m ? '（可消的行不足）' : ''),
-        sub: '+' + gain,
-        color: st.glow === 'rainbow' ? '#f472b6' : st.glow,
-        size: 1.2,
-        row: Math.max(0.6, 9.5 - rank * 1.4),
+        text: '减速！等级 -1',
+        sub: before > 1 ? 'LV ' + before + ' → ' + level : '已是最低等级',
+        color: style.color,
+        size: 1.05,
+        row: Math.max(0.6, 6.5 - rank),
         delay: 150 * rank
       });
-      sfx.power(k);
-      spawnParticles(extra);
-      flash = Math.max(flash, 0.35 + k * 0.1);
-      shake.amp = Math.max(shake.amp, 3 + k * 2);
-      shake.t = shake.life = Math.max(shake.t, 150);
+      sfx.power(0);
     }
+    if (netRows === 0) return;
+
+    rank += 1;
+    if (netRows > 0) {
+      applyAddRows(netRows);
+      pushLabel({
+        text: '+' + netRows + ' 行！',
+        sub: '底部新增交错行',
+        color: PW_STYLE.p1.color,
+        size: 1.15,
+        row: Math.max(0.6, 7 - rank),
+        delay: 150 * rank
+      });
+    } else {
+      removePowerupRows(-netRows, rank);
+    }
+  }
+
+  function removePowerupRows(count, rank) {
+    const rows = [];
+    const samples = [];
+    for (let y = ROWS - 1; y >= 0 && rows.length < count; y--) {
+      const row = board[y];
+      if (!row.some(Boolean) || row.some(cell => cell && cell.pw)) continue;
+      rows.push(y);
+      row.forEach((cell, x) => {
+        if (cell) samples.push({ x, y, c: cell.c });
+      });
+    }
+    const cleared = rows.length;
+    if (!cleared) return;
+
+    removeRows(rows);
+    lines += cleared;
+    // 多个道具合计可能超过四行，沿用四行及余下行数各自的消行分值。
+    const gain = (Math.floor(cleared / 4) * SCORES[4] + (SCORES[cleared % 4] || 0)) * level;
+    score += gain;
+    const strength = Math.min(cleared, 4);
+    pushLabel({
+      text: '道具：再消 ' + cleared + ' 行' + (cleared < count ? '（可消的行不足）' : ''),
+      sub: '+' + gain,
+      color: PW_STYLE['m' + strength].glow,
+      size: 1.2,
+      row: Math.max(0.6, 9.5 - rank * 1.4),
+      delay: 150 * rank
+    });
+    sfx.power(cleared);
+    spawnParticles(samples);
+    flash = Math.max(flash, 0.35 + strength * 0.1);
+    shake.amp = Math.max(shake.amp, 3 + strength * 2);
+    shake.t = shake.life = Math.max(shake.t, 150);
   }
 
   function resolveClear() {

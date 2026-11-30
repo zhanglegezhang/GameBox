@@ -1,10 +1,12 @@
-# GameBox 0.2.1
+# GameBox 0.2.2
 
-[下载 Windows 版 GameBox.exe](https://github.com/zhanglegezhang/GameBox/releases/download/v0.2.1/GameBox.exe)
+[下载 Windows 版 GameBox.exe](https://github.com/zhanglegezhang/GameBox/releases/download/v0.2.2/GameBox.exe)
 
 在 Windows 桌面双击根目录的 `GameBox.exe` 进入游戏库。选择《苏联解体》试玩果冻方块，或选择《俄罗斯方块》进入经典版。也可以用 `GameBox.exe --play jelly` 或 `GameBox.exe --play tetris` 直接启动游戏。运行需要 WebView2。
 
 游戏库支持搜索、收藏和导入含 `index.html` 的游戏文件夹。收藏、设置和游戏记录保存在 `%APPDATA%\com.zhang.gamebox\library.json`，导入的游戏保存在同目录的 `games` 中。旧版记录可直接读取。
+
+《苏联解体》0.4.2 调整了增减行道具的结算。同时消除多行时，把这些行上的增行和减行道具合为一批，先抵消，再按差额增减。差额为零时，棋盘不额外增减。例如 +2 和 −3 同时触发，只需再消 1 行。同一次爆炸波及的增减行道具也合为一批。后续由补充道具填满的每一行，都单独结算。
 
 ![果冻方块实机画面，棋盘底部的半透明 +1 标出道具落点](tools/ghost-powerup-live.png)
 
