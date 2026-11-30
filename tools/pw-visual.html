@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>苏联解体 · 道具预览</title>
+  <style>
+    html, body { margin: 0; background: #05070a; font-family: sans-serif; }
+    canvas { display: block; margin: 20px auto; }
+  </style>
+</head>
+<body>
+  <canvas id="c" aria-label="九种道具图标预览"></canvas>
+  <script src="../ui/games/jelly/logic.js"></script>
+  <script src="../ui/games/jelly/render.js"></script>
+  <script>
+  const { block, pwBlink, drawPowerup } = JellyRender;
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const kinds = ['up','m1','m2','m3','m4','bomb','fill','p1','p2'];
+  const size = 92, gap = 12, cell = 80;
+  cv.width = kinds.length * (size + gap) + gap;
+  cv.height = 170;
+  ctx.fillStyle = '#0b0f16';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  kinds.forEach((k, i) => {
+    const px = gap + i * (size + gap);
+    const py = 20;
+    const blink = pwBlink(k);
+    ctx.save();
+    ctx.globalAlpha = blink;
+    block(ctx, px + 6, py, cell, '#3b82f6', 1);
+    drawPowerup(ctx, px + 6, py, cell, k, () => block(ctx, px + 6, py, cell, '#3b82f6', 1));
+    ctx.restore();
+    ctx.fillStyle = '#9aa6b8';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(k, px + 6 + cell / 2, py + cell + 22);
+  });
+  </script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GameBox</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-brand" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="2" y="2" width="9" height="9" rx="2.2"/><rect x="13" y="2" width="9" height="9" rx="2.2" opacity=".55"/><rect x="2" y="13" width="9" height="9" rx="2.2" opacity=".4"/><rect x="13" y="13" width="9" height="9" rx="2.2" opacity=".85"/></g></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.2l2 2.4h7.8a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.2M12 18.6v2.2M4.6 12H2.4M21.6 12h-2.2M6.7 6.7 5.2 5.2m13.6 13.6-1.5-1.5M6.7 17.3l-1.5 1.5m13.6-13.6-1.5 1.5"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M4 15.5V19a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3.5"/></symbol>
+    <symbol id="i-fav" viewBox="0 0 24 24"><path d="m12 3.7 2.6 5.4 5.9.9-4.2 4.2 1 5.9-5.3-2.8-5.3 2.8 1-5.9L3.5 10l5.9-.9z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.8c0-1 1-1.5 1.8-1l12 7.2c.8.5.8 1.6 0 2l-12 7.2c-.8.5-1.8 0-1.8-1z"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5m11 11v5h-5m0-16h5v5M9 20H4v-5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 12 12"><path d="m2.6 2.6 6.8 6.8m0-6.8-6.8 6.8"/></symbol>
+  </svg>
+
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <svg class="brand-mark" aria-hidden="true"><use href="#i-brand"/></svg>
+      <span class="brand-name" data-tauri-drag-region>GameBox</span>
+      <span class="brand-tag" data-tauri-drag-region>游戏大厅</span>
+    </div>
+    <nav class="tools" aria-label="游戏库管理">
+      <button id="btn-open-folder" title="打开游戏目录"><svg><use href="#i-folder"/></svg><span>游戏目录</span></button>
+      <button id="btn-settings" title="设置"><svg><use href="#i-settings"/></svg><span>设置</span></button>
+    </nav>
+    <div class="win-btns">
+      <button class="win-btn" data-win="min" title="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="win-btn" data-win="max" title="最大化"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg></button>
+      <button class="win-btn close" data-win="close" title="关闭"><svg><use href="#i-close"/></svg></button>
+    </div>
+  </header>
+
+  <main class="main" id="main">
+    <div class="shelf">
+      <section class="hero" id="hero" aria-label="游戏精选" hidden></section>
+      <section class="library" aria-labelledby="section-title">
+        <div class="section-head">
+          <h2 id="section-title">游戏库</h2>
+          <nav class="filters" aria-label="筛选游戏">
+            <button class="nav-item active" data-view="all">全部<span class="count" id="count-all">0</span></button>
+            <button class="nav-item" data-view="recent">最近玩过</button>
+            <button class="nav-item" data-view="fav">我的收藏</button>
+          </nav>
+          <div class="list-tools">
+            <label class="search-box"><svg><use href="#i-search"/></svg><input id="search" type="search" aria-label="搜索游戏" placeholder="搜索游戏" autocomplete="off" spellcheck="false"></label>
+            <button class="import-btn" id="btn-import"><svg><use href="#i-import"/></svg>导入游戏</button>
+          </div>
+        </div>
+        <div id="grid" class="grid"></div>
+        <div class="empty" id="empty" hidden><svg><use href="#i-brand"/></svg><p id="empty-text"></p><button class="mini-btn" id="retry-load" hidden>重新加载</button></div>
+      </section>
+    </div>
+  </main>
+
+  <section class="player" id="player" aria-label="游戏窗口" hidden>
+    <div class="player-bar">
+      <button class="pb-back" id="btn-back"><svg><use href="#i-left"/></svg>游戏库</button>
+      <div class="pb-info"><strong id="pb-name"></strong><span id="pb-stat"></span></div>
+      <div class="pb-actions"><span class="pb-tip">Esc 暂停 · F11 全屏</span><button id="btn-fullscreen" class="pb-ico" title="全屏 (F11)"><svg><use href="#i-full"/></svg></button></div>
+    </div>
+    <iframe id="frame" title="游戏画面" allow="autoplay; fullscreen"></iframe>
+  </section>
+  <button class="exit-full" id="exit-full"><svg><use href="#i-full"/></svg>退出全屏</button>
+
+  <div class="modal-mask" id="modal-mask" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+      <header class="modal-head"><h3 id="settings-heading">设置</h3><button class="modal-x" id="modal-close" title="关闭设置"><svg><use href="#i-close"/></svg></button></header>
+      <div class="modal-body">
+        <div class="row"><div class="row-label"><strong>大厅外观</strong></div><div class="seg" id="seg-theme"><button data-val="dark">深色</button><button data-val="light">浅色</button></div></div>
+        <div class="row"><div class="row-label"><strong>游戏音效</strong></div><button class="switch" id="sw-sound" role="switch" aria-label="游戏音效"><i></i></button></div>
+        <div class="row"><div class="row-label"><strong>游戏目录</strong><span id="dir-path">—</span></div><button class="mini-btn" id="btn-open-folder-2">打开目录</button></div>
+        <div class="row"><div class="row-label"><strong>关于 GameBox</strong><span id="about-text">—</span></div></div>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+/.build-tools/
+/.workbuddy/
+/GameBox-交接包-*.zip
+/交接文档.md
+/src-tauri/target/
+/tools/shot/target/
+/tools/_smoke/
+/GameBox.*.new
+/GameBox.exe~*.TMP

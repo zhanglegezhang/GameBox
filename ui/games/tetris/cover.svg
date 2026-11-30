@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08111c"/>
+      <stop offset="0.55" stop-color="#0a1727"/>
+      <stop offset="1" stop-color="#150f2e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.18" r="0.75">
+      <stop offset="0" stop-color="#4dd4ff" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#4dd4ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.15" cy="0.95" r="0.6">
+      <stop offset="0" stop-color="#7b61ff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#7b61ff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ds" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.5"/>
+    </filter>
+    <g id="b">
+      <rect width="46" height="46" rx="10" fill="currentColor"/>
+      <rect x="6" y="5" width="34" height="11" rx="5.5" fill="#fff" opacity="0.26"/>
+      <rect x="6" y="30" width="34" height="10" rx="5" fill="#000" opacity="0.16"/>
+    </g>
+  </defs>
+
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <g stroke="#9fd8ff" stroke-opacity="0.055" stroke-width="1">
+    <path d="M0 40H640M0 80H640M0 120H640M0 160H640M0 200H640M0 240H640M0 280H640M0 320H640M0 360H640"/>
+    <path d="M40 0V400M80 0V400M120 0V400M160 0V400M200 0V400M240 0V400M280 0V400M320 0V400M360 0V400M400 0V400M440 0V400M480 0V400M520 0V400M560 0V400M600 0V400"/>
+  </g>
+  <rect width="640" height="400" fill="url(#glow)"/>
+  <rect width="640" height="400" fill="url(#glow2)"/>
+
+  <g filter="url(#ds)">
+    <!-- L 形（左下） -->
+    <g transform="translate(96,196)">
+      <use href="#b" x="0" y="0" color="#2b7fa8"/>
+      <use href="#b" x="50" y="0" color="#2b7fa8"/>
+      <use href="#b" x="0" y="50" color="#2b7fa8"/>
+      <use href="#b" x="0" y="100" color="#2b7fa8"/>
+    </g>
+
+    <!-- T 形（主视觉） -->
+    <g transform="translate(240,110)">
+      <use href="#b" x="50" y="0" color="#6ee7ff"/>
+      <use href="#b" x="0" y="50" color="#4dd4ff"/>
+      <use href="#b" x="50" y="50" color="#4dd4ff"/>
+      <use href="#b" x="100" y="50" color="#4dd4ff"/>
+      <use href="#b" x="50" y="100" color="#3aa8cc"/>
+    </g>
+
+    <!-- S 形（右下） -->
+    <g transform="translate(430,236)">
+      <use href="#b" x="50" y="0" color="#7b61ff"/>
+      <use href="#b" x="100" y="0" color="#7b61ff"/>
+      <use href="#b" x="0" y="50" color="#6a52e0"/>
+      <use href="#b" x="50" y="50" color="#6a52e0"/>
+    </g>
+
+    <!-- 散落方块 -->
+    <use href="#b" x="470" y="86" color="#2b7fa8" opacity="0.75"/>
+    <use href="#b" x="520" y="86" color="#4dd4ff" opacity="0.35"/>
+    <use href="#b" x="60" y="96" color="#7b61ff" opacity="0.4"/>
+  </g>
+</svg>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>苏联解体 · 规则预览</title>
+  <link rel="stylesheet" href="../ui/games/jelly/style.css">
+  <style>
+    html, body { height: auto; min-height: 100%; overflow: auto; }
+    body { padding: 20px; }
+    .rules-pop { position: static; width: min(100%, 360px); max-height: none; margin: auto; }
+  </style>
+</head>
+<body>
+<section class="rules-pop" id="rules-pop" aria-labelledby="rules-heading" tabindex="0">
+          <h2 id="rules-heading">玩法与道具</h2>
+          <p class="intro">方块只有正下方受到支撑时才稳定。悬空格多于支撑格时，悬空部分会整簇断裂下坠。轮廓显示坍塌后的落点，其中的半透明图标标出道具会落在哪一格。</p>
+          <p class="intro">填满一行即可消除，上方整行下移。断裂或补充演出结束后才会出现下一块，演出中按空格可快进一级。</p>
+          <h4>键位</h4>
+          <p class="key-note">← / → 移动，↓ 软降，空格硬降。↑ 或 X 顺时针旋转，Z 逆时针旋转，C 或 Shift 暂存，Esc 或 P 暂停，F11 全屏。</p>
+          <h4>计分 <em>均 × 当前等级</em></h4>
+        <ul>
+          <li><span>单行</span><b>100</b></li>
+          <li><span>双行</span><b>300</b></li>
+          <li><span>三行</span><b>700</b></li>
+          <li><span>四行</span><b>1500</b></li>
+          <li class="hl span2"><span>连击（连续消行）</span><b>+50×n</b></li>
+          <li><span>软降</span><b>+1/格</b></li>
+          <li><span>硬降</span><b>+2/格</b></li>
+        </ul>
+        <h4>加速</h4>
+        <ul>
+          <li><span>升级条件</span><b>消 10 行</b></li>
+          <li><span>每级提速</span><b>−20%</b></li>
+          <li class="span2"><span>当前落速</span><b id="speed">760ms/格</b></li>
+        </ul>
+        <h4>特殊道具 <em>炸弹落地即爆，其余随消除触发</em></h4>
+        <ul class="pw-list">
+          <li><span class="pw-chip m1"><i>-1</i></span><span>底部再消 1 行</span></li>
+          <li><span class="pw-chip m2"><i>-2</i></span><span>底部再消 2 行</span></li>
+          <li><span class="pw-chip m3"><i>-3</i></span><span>底部再消 3 行</span></li>
+          <li><span class="pw-chip m4"><i>-4</i></span><span>底部再消 4 行</span></li>
+          <li class="span2"><span class="pw-chip up"><i><b class="tri"></b></i></span><span>减速：等级 −1，下落变慢</span></li>
+          <li class="span2"><span class="pw-chip bomb"><i><b class="core"></b></i></span><span>炸弹：落地炸掉自身及周围 8 格</span></li>
+          <li class="span2"><span class="pw-chip fill"><i><b class="plus"></b></i></span><span>补充：被消后给下面一行补 1 格</span></li>
+          <li class="span2"><span class="pw-chip p1"><i>+1</i></span><span>增行：底部新增 1 行交错行</span></li>
+          <li class="span2"><span class="pw-chip p2"><i>+2</i></span><span>增行：底部新增 2 行交错行</span></li>
+        </ul>
+          <p class="pop-note">道具随机出现在方块的一格上。−N 从底部往上消除普通非空行，带道具的行会跳过并保留。−3 和 −4 分别在预计棋盘达到 3 行和 4 行后出现。</p>
+          <p class="pop-note">队列提前生成 3 块，预计行数按当前棋盘加 3 行计算。预计不足 10 行时，同屏最多有 3 个道具。</p>
+          <p class="pop-note">减速道具使等级降低 1，最低为 1 级。出现率为（等级 ÷ 1.5）%，例如 6 级为 4%，12 级为 8%。</p>
+          <p class="pop-note">−1、炸弹、补充、+1 的出现率各为 1.5%，−2、+2 各为 0.8%，−3 为 0.4%，−4 为 0.2%。6 级全部解锁且未达数量上限时，平均有 12.2% 的新方块带道具。</p>
+          <p class="pop-note">炸弹落地后清除周围 3×3 范围，被波及的增行、减行和减速道具会触发。补充道具被炸到时不会触发。</p>
+          <p class="pop-note">补充道具被消除时，会在下一行最近的空格补 1 格。补满该行后稍作停顿并消除，再向下继续补充。</p>
+          <p class="pop-note">增行道具使整盘上移，底部新增交错排列的方块行。+2 的第二行会错开一列，顶行方块可被挤出棋盘。</p>
+        </section>
+</body>
+</html>

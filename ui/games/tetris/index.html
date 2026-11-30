@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>俄罗斯方块</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="stage">
+ <div class="layout">
+  <aside class="col">
+    <section class="panel">
+      <h3>HOLD</h3>
+      <canvas id="hold"></canvas>
+    </section>
+    <section class="panel stats">
+      <div class="stat"><span>分数</span><b id="score">0</b></div>
+      <div class="stat"><span>等级</span><b id="level">1</b></div>
+      <div class="stat"><span>消行</span><b id="lines">0</b></div>
+    </section>
+
+    <section class="panel keys">
+      <h3>操作</h3>
+      <ul>
+        <li><kbd>←</kbd><kbd>→</kbd><span>移动</span></li>
+        <li><kbd>↓</kbd><span>软降</span></li>
+        <li><kbd>Space</kbd><span>硬降</span></li>
+        <li><kbd>↑</kbd><span>顺时针</span></li>
+        <li><kbd>Z</kbd><span>逆时针</span></li>
+        <li><kbd>C</kbd><span>暂存</span></li>
+        <li><kbd>Esc</kbd><span>暂停</span></li>
+      </ul>
+    </section>
+
+  </aside>
+
+  <div class="board-wrap">
+    <canvas id="board"></canvas>
+    <div class="overlay" id="overlay" hidden>
+      <div class="ov-card">
+        <h2 id="ov-title">已暂停</h2>
+        <p id="ov-sub">按 Esc 继续</p>
+        <div class="ov-btns">
+          <button id="ov-primary" class="btn primary">继续</button>
+          <button id="ov-second" class="btn">重新开始</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="col">
+    <section class="panel">
+      <div class="panel-head">
+        <h3>NEXT</h3>
+        <button class="hint-btn" id="btn-rules" aria-label="游戏规则" aria-expanded="false">!</button>
+        <div class="rules-pop" id="rules-pop" hidden>
+        <h4>计分 <em>均 × 当前等级</em></h4>
+        <ul>
+          <li><span>单行</span><b>100</b></li>
+          <li><span>双行</span><b>300</b></li>
+          <li><span>三行</span><b>700</b></li>
+          <li><span>四行</span><b>1500</b></li>
+          <li class="hl span2"><span>连击（连续消行）</span><b>+50×n</b></li>
+          <li><span>软降</span><b>+1/格</b></li>
+          <li><span>硬降</span><b>+2/格</b></li>
+        </ul>
+        <h4>加速</h4>
+        <ul>
+          <li><span>升级条件</span><b>消 10 行</b></li>
+          <li><span>每级提速</span><b>−20%</b></li>
+          <li class="span2"><span>当前落速</span><b id="speed">760ms/格</b></li>
+        </ul>
+        <p class="pop-note">连击空一次即清零；落速每级递减，15 级封顶 50ms。</p>
+        </div>
+      </div>
+      <canvas id="next"></canvas>
+    </section>
+    
+  </aside>
+ </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>

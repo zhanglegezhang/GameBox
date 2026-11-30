@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>图标预览</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: #0a0c11; color: #e9edf5; overflow: hidden;
+    font-family: "Segoe UI Variable Text", "Microsoft YaHei UI", system-ui, sans-serif;
+    height: 100%;
+  }
+  .wrap { padding: 26px 34px 20px; }
+  h1 { font-size: 15px; font-weight: 500; letter-spacing: .02em; }
+  h1 span { color: #7b8598; font-weight: 400; margin-left: 10px; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+  .card {
+    background: #11151d; border: 1px solid rgba(255,255,255,.07); border-radius: 14px;
+    padding: 14px 16px 12px; display: flex; align-items: center; gap: 14px;
+  }
+  .icon { width: 92px; height: 92px; flex: none; border-radius: 21px; }
+  .meta { min-width: 0; flex: 1; }
+  .name { font-size: 13px; font-weight: 500; margin-bottom: 10px; }
+  .sizes { display: flex; align-items: flex-end; gap: 12px; }
+  .sz { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .sz b { font-size: 9px; color: #6b7688; font-weight: 400; font-family: Bahnschrift, sans-serif; }
+  .strip-label { font-size: 11px; color: #7b8598; margin: 18px 0 8px; letter-spacing: .06em; }
+  .taskbar {
+    height: 48px; background: #1c1c1c; border-radius: 8px;
+    display: flex; align-items: center; gap: 14px; padding: 0 14px;
+    border: 1px solid rgba(255,255,255,.05);
+  }
+  .taskbar .tb-item { width: 24px; height: 24px; border-radius: 5px; }
+  .taskbar .tb-sep { width: 1px; height: 18px; background: rgba(255,255,255,.12); }
+  .titlebar-sim {
+    height: 34px; background: #0b0d12; border-radius: 8px; border: 1px solid rgba(255,255,255,.07);
+    display: flex; align-items: center; gap: 9px; padding: 0 12px; font-size: 12.5px;
+  }
+  .titlebar-sim .tb-icon { width: 17px; height: 17px; }
+  .titlebar-sim .tb-name { font-weight: 500; }
+  .titlebar-sim .tb-tag { color: #7b8598; font-size: 11px; padding-left: 9px; border-left: 1px solid rgba(255,255,255,.12); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>图标候选 · 真实尺寸预览<span>每组从左到右：92 / 48 / 32 / 24 / 17 px</span></h1>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="zcore" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eafcff"/><stop offset=".45" stop-color="#7bf0ff"/><stop offset="1" stop-color="#7b61ff"/></linearGradient>
+      <linearGradient id="star4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="1" stop-color="#ffb347"/></linearGradient>
+      <linearGradient id="blkz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9f7ff"/><stop offset="1" stop-color="#5bb8ff"/></linearGradient>
+      <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".45" stop-color="#ffd166"/><stop offset="1" stop-color="#a8781f"/></linearGradient>
+      <linearGradient id="zc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5ee7ff"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+      <linearGradient id="a-t" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#b3f2ff"/><stop offset="1" stop-color="#57d8ff"/></linearGradient>
+      <linearGradient id="a-l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fa3cb"/><stop offset="1" stop-color="#155a74"/></linearGradient>
+      <linearGradient id="a-r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d7692"/><stop offset="1" stop-color="#0b3d52"/></linearGradient>
+      <linearGradient id="dp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d5f7d"/><stop offset="1" stop-color="#16293c"/></linearGradient>
+      <g id="cubeE"><path d="M48 24L72 36L48 48L24 36Z"/><path d="M24 36L48 48L48 74L24 62Z"/><path d="M72 36L48 48L48 74L72 62Z"/></g>
+    </defs>
+
+    <symbol id="e1" viewBox="0 0 96 96">
+      <defs><radialGradient id="p1" cx=".5" cy=".45" r=".85"><stop offset="0" stop-color="#1d1140"/><stop offset=".55" stop-color="#0b0a1c"/><stop offset="1" stop-color="#05060c"/></radialGradient></defs>
+      <rect width="96" height="96" rx="22" fill="url(#p1)"/>
+      <circle cx="48" cy="48" r="36" fill="none" stroke="#7b61ff" stroke-opacity=".3" stroke-width="1"/>
+      <circle cx="48" cy="48" r="29" fill="none" stroke="#a78bfa" stroke-opacity=".45" stroke-width="1.4" stroke-dasharray="2 6"/>
+      <circle cx="48" cy="48" r="20" fill="#7b61ff" opacity=".12"/>
+      <path d="M29 31H67L29 65H67" fill="none" stroke="#7b61ff" stroke-width="15" stroke-opacity=".28" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M29 31H67L29 65H67" fill="none" stroke="url(#zcore)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M29 31H67L29 65H67" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-opacity=".85" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M74 20Q74 25 79 25Q74 25 74 30Q74 25 69 25Q74 25 74 20Z" fill="url(#star4)"/>
+      <path d="M20 68Q20 71 23 71Q20 71 20 74Q20 71 17 71Q20 71 20 68Z" fill="#c9b6ff"/>
+    </symbol>
+
+    <symbol id="e2" viewBox="0 0 96 96">
+      <defs><radialGradient id="p2" cx=".5" cy=".38" r=".85"><stop offset="0" stop-color="#122a4a"/><stop offset=".55" stop-color="#0a0e1c"/><stop offset="1" stop-color="#05060c"/></radialGradient></defs>
+      <rect width="96" height="96" rx="22" fill="url(#p2)"/>
+      <ellipse cx="48" cy="72" rx="30" ry="10" fill="#7b61ff" opacity=".18"/>
+      <ellipse cx="48" cy="72" rx="30" ry="10" fill="none" stroke="#a78bfa" stroke-opacity=".5" stroke-width="1.2" stroke-dasharray="3 5"/>
+      <ellipse cx="48" cy="72" rx="19" ry="6" fill="none" stroke="#7bf0ff" stroke-opacity=".35" stroke-width="1"/>
+      <rect x="40" y="18" width="16" height="16" rx="4" fill="#7b61ff" opacity=".35" transform="translate(0,3)"/>
+      <rect x="58" y="18" width="16" height="16" rx="4" fill="#7b61ff" opacity=".35" transform="translate(0,3)"/>
+      <rect x="22" y="36" width="16" height="16" rx="4" fill="#7b61ff" opacity=".35" transform="translate(0,3)"/>
+      <rect x="40" y="36" width="16" height="16" rx="4" fill="#7b61ff" opacity=".35" transform="translate(0,3)"/>
+      <rect x="40" y="18" width="16" height="16" rx="4" fill="url(#blkz)"/>
+      <rect x="58" y="18" width="16" height="16" rx="4" fill="url(#blkz)"/>
+      <rect x="22" y="36" width="16" height="16" rx="4" fill="url(#blkz)"/>
+      <rect x="40" y="36" width="16" height="16" rx="4" fill="url(#blkz)"/>
+      <path d="M76 26Q76 30 80 30Q76 30 76 34Q76 30 72 30Q76 30 76 26Z" fill="url(#star4)"/>
+      <path d="M20 20Q20 23 23 23Q20 23 20 26Q20 23 17 23Q20 23 20 20Z" fill="#c9b6ff"/>
+    </symbol>
+
+    <symbol id="e3" viewBox="0 0 96 96">
+      <defs><radialGradient id="p3" cx=".5" cy=".42" r=".8"><stop offset="0" stop-color="#11304f"/><stop offset=".55" stop-color="#080f1e"/><stop offset="1" stop-color="#04060c"/></radialGradient></defs>
+      <rect width="96" height="96" rx="22" fill="url(#p3)"/>
+      <ellipse cx="48" cy="70" rx="26" ry="7" fill="#4dd4ff" opacity=".22"/>
+      <use href="#cubeE" fill="#4dd4ff" fill-opacity=".09"/>
+      <use href="#cubeE" fill="none" stroke="#4dd4ff" stroke-width="5" stroke-opacity=".2" stroke-linejoin="round"/>
+      <use href="#cubeE" fill="none" stroke="#b6f4ff" stroke-width="1.4" stroke-linejoin="round"/>
+      <circle cx="48" cy="24" r="2.2" fill="#eafdff"/><circle cx="72" cy="36" r="2.2" fill="#eafdff"/>
+      <circle cx="24" cy="36" r="2.2" fill="#eafdff"/><circle cx="48" cy="48" r="1.6" fill="#8be9ff" opacity=".8"/>
+    </symbol>
+
+    <symbol id="e4" viewBox="0 0 96 96">
+      <defs><radialGradient id="p4" cx=".5" cy=".45" r=".85"><stop offset="0" stop-color="#0f2c3f"/><stop offset=".55" stop-color="#080d18"/><stop offset="1" stop-color="#04060c"/></radialGradient></defs>
+      <rect width="96" height="96" rx="22" fill="url(#p4)"/>
+      <rect x="13" y="13" width="13" height="13" rx="2" fill="#9df6ff"/><rect x="27" y="13" width="13" height="13" rx="2" fill="#8df2ff"/><rect x="41" y="13" width="13" height="13" rx="2" fill="#7beeff"/><rect x="55" y="13" width="13" height="13" rx="2" fill="#6ee9ff"/><rect x="69" y="13" width="13" height="13" rx="2" fill="#5fe2ff"/>
+      <rect x="55" y="27" width="13" height="13" rx="2" fill="#d9a6ff"/><rect x="41" y="41" width="13" height="13" rx="2" fill="#c07bff"/><rect x="27" y="55" width="13" height="13" rx="2" fill="#a355f0"/>
+      <rect x="13" y="69" width="13" height="13" rx="2" fill="#5fe2ff"/><rect x="27" y="69" width="13" height="13" rx="2" fill="#6ee9ff"/><rect x="41" y="69" width="13" height="13" rx="2" fill="#7beeff"/><rect x="55" y="69" width="13" height="13" rx="2" fill="#8df2ff"/><rect x="69" y="69" width="13" height="13" rx="2" fill="#9df6ff"/>
+    </symbol>
+
+    <symbol id="e5" viewBox="0 0 96 96">
+      <defs><radialGradient id="p5" cx=".5" cy=".45" r=".8"><stop offset="0" stop-color="#241640"/><stop offset=".55" stop-color="#0b0a18"/><stop offset="1" stop-color="#04040a"/></radialGradient></defs>
+      <rect width="96" height="96" rx="22" fill="url(#p5)"/>
+      <circle cx="48" cy="48" r="30" fill="#ffd166" opacity=".14"/>
+      <circle cx="48" cy="48" r="31" fill="none" stroke="#ffd166" stroke-opacity=".28" stroke-width="6"/>
+      <circle cx="48" cy="48" r="31" fill="none" stroke="url(#gold)" stroke-width="3"/>
+      <circle cx="48" cy="48" r="23" fill="#120e22"/>
+      <circle cx="48" cy="48" r="23" fill="none" stroke="#ffd166" stroke-opacity=".45" stroke-width="1.2"/>
+      <path d="M38 38H58L38 58H58" fill="none" stroke="url(#zc)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M38 38H58L38 58H58" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity=".7" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M30 32a22 22 0 0 1 12-8" fill="none" stroke="#fff6d8" stroke-width="2.4" stroke-linecap="round" opacity=".8"/>
+    </symbol>
+
+    <symbol id="e6" viewBox="0 0 96 96">
+      <defs><radialGradient id="p6" cx=".5" cy=".4" r=".85"><stop offset="0" stop-color="#14263d"/><stop offset=".55" stop-color="#0a0e18"/><stop offset="1" stop-color="#04060c"/></radialGradient></defs>
+      <rect width="96" height="96" rx="22" fill="url(#p6)"/>
+      <ellipse cx="48" cy="52" rx="34" ry="30" fill="#4dd4ff" opacity=".1"/>
+      <rect x="38" y="16" width="20" height="64" rx="7" fill="#0a1420"/>
+      <rect x="16" y="38" width="64" height="20" rx="7" fill="#0a1420"/>
+      <rect x="38" y="16" width="20" height="64" rx="7" fill="url(#dp)" transform="translate(0,-2)"/>
+      <rect x="16" y="38" width="64" height="20" rx="7" fill="url(#dp)" transform="translate(0,-2)"/>
+      <rect x="38" y="16" width="20" height="64" rx="7" fill="none" stroke="#7bf0ff" stroke-opacity=".45" stroke-width="1.2"/>
+      <rect x="16" y="38" width="64" height="20" rx="7" fill="none" stroke="#7bf0ff" stroke-opacity=".45" stroke-width="1.2"/>
+      <circle cx="48" cy="47" r="6.5" fill="#0c1a28"/>
+      <circle cx="48" cy="47" r="6.5" fill="none" stroke="#4dd4ff" stroke-opacity=".5" stroke-width="1"/>
+    </symbol>
+  </svg>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="strip-label">模拟任务栏（24px）</div>
+  <div class="taskbar" id="taskbar"></div>
+
+  <div class="strip-label">模拟标题栏（17px）</div>
+  <div class="titlebar-sim" id="tbar">
+    <span class="tb-name">GameBox</span>
+    <span class="tb-tag">桌面小游戏集合</span>
+  </div>
+</div>
+
+<script>
+  const items = [
+    ['e1', '魔法阵 Z'], ['e2', 'Z 形方块'], ['e3', '霓虹方块'],
+    ['e4', '像素 Z'], ['e5', '霓虹硬币'], ['e6', '十字键']
+  ];
+  const sizes = [92, 48, 32, 24, 17];
+
+  document.getElementById('grid').innerHTML = items.map(([id, name]) => `
+    <div class="card">
+      <svg class="icon" viewBox="0 0 96 96" width="92" height="92"><use href="#${id}"/></svg>
+      <div class="meta">
+        <div class="name">${name}</div>
+        <div class="sizes">
+          ${sizes.slice(1).map(s => `<div class="sz"><svg width="${s}" height="${s}" viewBox="0 0 96 96" style="border-radius:${Math.round(s*0.23)}px"><use href="#${id}"/></svg><b>${s}</b></div>`).join('')}
+        </div>
+      </div>
+    </div>`).join('');
+
+  const tb = document.getElementById('taskbar');
+  tb.innerHTML = items.map(([id]) => `<svg class="tb-item" viewBox="0 0 96 96"><use href="#${id}"/></svg>`)
+    .join('<span class="tb-sep"></span>');
+
+  document.getElementById('tbar').innerHTML =
+    items.slice(0, 4).map(([id]) => `<svg class="tb-icon" viewBox="0 0 96 96"><use href="#${id}"/></svg>`).join('')
+    + '<span class="tb-name">GameBox</span><span class="tb-tag">桌面小游戏集合</span>';
+</script>
+</body>
+</html>

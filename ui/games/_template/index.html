@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>游戏模板</title>
+<!--
+  ============ 怎么加一个新游戏 ============
+  1. 复制整个 _template 文件夹，改个名字，比如 ui/games/snake/
+  2. 在 ui/games/manifest.json 里加一条：
+     {
+       "id": "snake",
+       "name": "贪吃蛇",
+       "subtitle": "SNAKE",
+       "description": "一句话介绍",
+       "folder": "snake",
+       "cover": "cover.svg",
+       "tags": ["街机"],
+       "accent": "#3ddc84"
+     }
+  3. 重新构建（内置游戏）或者用「导入游戏」选择文件夹（免构建）
+
+  ============ 和外壳的通信协议 ============
+  游戏 → 外壳：parent.postMessage({ source:'gamebox', type, ... }, '*')
+    type: 'ready'            游戏加载完成（外壳会回推 settings）
+    type: 'score'            { score, level, lines }  外壳实时显示并记录最高分
+    type: 'gameover'         { score, level, lines }
+    type: 'exit'             请求返回游戏库
+    type: 'toggle-fullscreen' 请求切换全屏（可用于 F11）
+
+  外壳 → 游戏：{ source:'shell', type:'pause' }      窗口失焦/切走时暂停
+              { source:'shell', type:'settings', sound:true }
+-->
+<style>
+  html, body { height: 100%; margin: 0; background: #070a0f; color: #e8eef7;
+    font-family: "Segoe UI Variable Text", "Microsoft YaHei UI", system-ui, sans-serif;
+    display: grid; place-items: center; user-select: none; }
+  .box { text-align: center; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { color: #7b8598; font-size: 13px; margin: 0 0 22px; }
+  button { height: 34px; padding: 0 20px; border-radius: 8px; border: 0; cursor: pointer;
+    background: #4dd4ff; color: #04141b; font-weight: 650; font-size: 13px; }
+  .score { font-size: 40px; font-family: Bahnschrift, sans-serif; color: #4dd4ff; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>游戏模板</h1>
+    <p>复制这个文件夹就能做新游戏</p>
+    <div class="score" id="n">0</div>
+    <button id="add">点一下 +1 分</button>
+  </div>
+
+<script>
+  const IN_SHELL = window.parent !== window;
+  const send = (type, payload = {}) => {
+    if (IN_SHELL) parent.postMessage(Object.assign({ source: 'gamebox', type }, payload), '*');
+  };
+
+  let score = 0;
+  const n = document.getElementById('n');
+
+  document.getElementById('add').addEventListener('click', () => {
+    score += 1;
+    n.textContent = score;
+    send('score', { score, level: 1, lines: 0 });
+  });
+
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (d && d.source === 'shell' && d.type === 'pause') { /* 这里做暂停逻辑 */ }
+    if (d && d.source === 'shell' && d.type === 'settings') { /* 这里处理音效开关 */ }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F11') { e.preventDefault(); send('toggle-fullscreen'); }
+  });
+
+  send('ready');
+  send('score', { score: 0, level: 1, lines: 0 });
+</script>
+</body>
+</html>

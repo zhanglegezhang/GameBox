@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 420" width="1400" height="420">
+  <defs>
+    <linearGradient id="hbg" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0" stop-color="#1b0d09"/>
+      <stop offset="0.45" stop-color="#2b1209"/>
+      <stop offset="1" stop-color="#2d0e0b"/>
+    </linearGradient>
+    <radialGradient id="hglow" cx="0.78" cy="0.42" r="0.46">
+      <stop offset="0" stop-color="#ff7a3d" stop-opacity="0.30"/>
+      <stop offset="0.6" stop-color="#ff7a3d" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#ff7a3d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hbeam" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff9d5c" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ff9d5c" stop-opacity="0.18"/>
+    </linearGradient>
+    <filter id="hds" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.55"/>
+    </filter>
+    <g id="hb">
+      <rect width="66" height="66" rx="21" fill="currentColor" fill-opacity="0.9"/>
+      <rect x="8" y="6" width="50" height="19" rx="9.5" fill="#fff" opacity="0.30"/>
+      <ellipse cx="23" cy="18" rx="10" ry="6" fill="#fff" opacity="0.5"/>
+      <rect x="8" y="48" width="50" height="12" rx="6" fill="#000" opacity="0.15"/>
+      <rect x="0.8" y="0.8" width="64.4" height="64.4" rx="20.2" fill="none" stroke="#fff" stroke-opacity="0.18"/>
+    </g>
+  </defs>
+
+  <rect width="1400" height="420" fill="url(#hbg)"/>
+  <path d="M700 420L1180 -40H1400V60L960 420Z" fill="url(#hbeam)"/>
+
+  <g stroke="#ffcba8" stroke-opacity="0.05" stroke-width="1">
+    <path d="M0 70H1400M0 140H1400M0 210H1400M0 280H1400M0 350H1400"/>
+    <path d="M70 0V420M140 0V420M210 0V420M280 0V420M350 0V420M420 0V420M490 0V420M560 0V420M630 0V420M700 0V420M770 0V420M840 0V420M910 0V420M980 0V420M1050 0V420M1120 0V420M1190 0V420M1260 0V420M1330 0V420"/>
+  </g>
+
+  <rect width="1400" height="420" fill="url(#hglow)"/>
+
+  <!-- 左侧氛围方块 -->
+  <g opacity="0.18">
+    <use href="#hb" x="150" y="286" color="#ff9d5c"/>
+    <use href="#hb" x="220" y="286" color="#ff9d5c"/>
+    <use href="#hb" x="220" y="216" color="#ff7a3d"/>
+  </g>
+
+  <!-- 右侧堆叠墙 -->
+  <g filter="url(#hds)">
+    <g opacity="0.92">
+      <use href="#hb" x="880" y="334" color="#c73a26"/>
+      <use href="#hb" x="950" y="334" color="#c73a26"/>
+      <use href="#hb" x="1020" y="334" color="#c73a26"/>
+      <use href="#hb" x="1090" y="334" color="#c73a26"/>
+      <use href="#hb" x="1160" y="334" color="#c73a26"/>
+      <use href="#hb" x="1230" y="334" color="#c73a26"/>
+      <use href="#hb" x="1300" y="334" color="#c73a26"/>
+
+      <use href="#hb" x="1020" y="264" color="#c73a26"/>
+      <use href="#hb" x="1090" y="264" color="#c73a26"/>
+      <use href="#hb" x="1230" y="264" color="#ff9d5c" opacity="0.85"/>
+      <use href="#hb" x="1300" y="264" color="#ff9d5c" opacity="0.85"/>
+
+      <use href="#hb" x="1300" y="194" color="#ff9d5c" opacity="0.7"/>
+    </g>
+
+    <!-- 幽灵落点 -->
+    <g opacity="0.5">
+      <rect x="1021" y="271" width="64" height="64" rx="14" fill="none" stroke="#ff7a3d" stroke-opacity="0.55" stroke-width="2"/>
+      <rect x="1091" y="271" width="64" height="64" rx="14" fill="none" stroke="#ff7a3d" stroke-opacity="0.55" stroke-width="2"/>
+      <rect x="1161" y="271" width="64" height="64" rx="14" fill="none" stroke="#ff7a3d" stroke-opacity="0.55" stroke-width="2"/>
+    </g>
+
+    <!-- 下落中的 T 形 -->
+    <g>
+      <use href="#hb" x="1090" y="60" color="#ffb37a"/>
+      <use href="#hb" x="1020" y="130" color="#ff7a3d"/>
+      <use href="#hb" x="1090" y="130" color="#ff7a3d"/>
+      <use href="#hb" x="1160" y="130" color="#ff7a3d"/>
+    </g>
+  </g>
+</svg>

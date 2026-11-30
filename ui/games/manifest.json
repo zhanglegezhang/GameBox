@@ -1,0 +1,36 @@
+{
+  "games": [
+    {
+      "id": "jelly",
+      "name": "苏联解体",
+      "subtitle": "COLLAPSE",
+      "description": "结构不稳就会塌：悬空多于支撑时，悬空部分断裂掉落，落下的部分继续判定。",
+      "folder": "jelly",
+      "entry": "index.html",
+      "cover": "cover.svg",
+      "hero": "hero.svg",
+      "tags": [
+        "坍塌",
+        "物理"
+      ],
+      "accent": "#ff7a3d",
+      "version": "0.4.1"
+    },
+    {
+      "id": "tetris",
+      "name": "俄罗斯方块",
+      "subtitle": "TETRIS",
+      "description": "经典 10×20 场地，SRS 旋转 + 七袋随机，支持暂存与幽灵落点。",
+      "folder": "tetris",
+      "entry": "index.html",
+      "cover": "cover.svg",
+      "hero": "hero.svg",
+      "tags": [
+        "街机",
+        "经典"
+      ],
+      "accent": "#4dd4ff",
+      "version": "1.0.0"
+    }
+  ]
+}
