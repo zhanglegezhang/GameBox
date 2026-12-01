@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>波兰铁拳 · GameBox</title>
+  <link rel="preload" as="image" href="fighters.webp">
+  <link rel="preload" as="image" href="arsenal.webp">
+  <link rel="preload" as="image" href="staff.webp">
+  <link rel="preload" as="image" href="staff-selected.webp">
+  <link rel="preload" as="image" href="crawl.webp">
+  <link rel="preload" as="image" href="crawl-equipment.webp">
+  <link rel="preload" as="image" href="district.webp">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="levels.js"></script>
+  <script defer src="equipment.js"></script>
+  <script defer src="world.js"></script>
+  <script defer src="poses.js"></script>
+  <script defer src="arsenal-poses.js"></script>
+  <script defer src="staff-poses.js"></script>
+  <script defer src="staff-selected.js"></script>
+  <script defer src="weapon-art.js"></script>
+  <script defer src="crawl.js"></script>
+  <script defer src="fighters.js"></script>
+  <script defer src="render.js"></script>
+  <script defer src="audio.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <main id="title">
+    <div class="intro">
+      <p class="wordmark" lang="en"><i class="flag" aria-hidden="true"></i>WARSAW IRON FIST</p>
+      <h1>波兰<br><em>铁拳</em></h1>
+      <p class="setting"><strong>华沙旧厂区</strong><span>单人横版闯关</span></p>
+      <div class="actions">
+        <button class="primary" id="start" type="button">开始闯关 <b aria-hidden="true">→</b></button>
+        <button class="secondary" id="instructions" type="button">操作说明</button>
+      </div>
+    </div>
+  </main>
+
+  <main id="gameplay" hidden>
+    <div class="console">
+      <header class="hud">
+        <div class="vitals">
+          <div class="meter-label"><strong>体力</strong><span id="hp-count">100 / 100</span></div>
+          <div class="meter" role="progressbar" aria-label="拳手体力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <i id="hp-fill"></i>
+          </div>
+        </div>
+        <div class="district"><span class="route" aria-hidden="true"><i></i><i></i><i></i></span><strong id="zone-name">厂区外街</strong></div>
+        <button class="pause-button" id="pause" type="button" aria-label="暂停游戏"><span aria-hidden="true">Ⅱ</span> 暂停</button>
+      </header>
+      <div class="stage">
+        <canvas id="arena" width="448" height="252" tabindex="0" aria-label="波兰铁拳横版闯关画面"></canvas>
+        <div id="area-banner" class="area-banner" hidden><span id="area-sign" lang="pl"></span><b id="area-name"></b></div>
+        <div class="feedback"><span id="boost" hidden></span><span id="notice" hidden></span></div>
+        <div class="equipment" id="equipment">
+          <strong id="weapon-name">徒手</strong><span id="weapon-ammo" hidden></span>
+        </div>
+        <div class="boss" id="boss" hidden>
+          <div class="boss-type"><strong>铁锤工头</strong><span id="boss-move"></span></div>
+          <div class="boss-meter" role="progressbar" aria-label="铁锤工头体力" aria-valuemin="0" aria-valuemax="178"><i id="boss-fill"></i></div>
+        </div>
+      </div>
+      <div class="objective"><span class="arrow" aria-hidden="true">→</span><p id="hint"></p></div>
+      <footer class="keystrip" aria-label="操作快捷键">
+        <span><kbd>A</kbd><kbd>D</kbd> 移动</span><span><kbd>S</kbd> 趴下</span><span><kbd>Space</kbd> 跳跃</span>
+        <span><kbd>J</kbd> <b id="light-label">轻击</b></span><span><kbd>K</kbd> <b id="heavy-label">重击</b></span>
+        <span><kbd>E</kbd> 换武器</span><span><kbd>L</kbd> 格挡</span><span><kbd>Esc</kbd> 暂停</span>
+      </footer>
+    </div>
+  </main>
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="panel-inner">
+      <p id="panel-kicker" class="wordmark"></p>
+      <h2 id="panel-title"></h2>
+      <p id="panel-text"></p>
+      <dl id="controls" hidden>
+        <dt><kbd>A</kbd><kbd>D</kbd></dt><dd>左右移动</dd>
+        <dt><kbd>S</kbd> + <kbd>A</kbd> / <kbd>D</kbd></dt><dd>趴下爬行，穿过低矮管道</dd>
+        <dt><kbd>Space</kbd></dt><dd>跳过缺口，跃上货箱和栈桥</dd>
+        <dt><kbd>J</kbd><kbd>J</kbd><kbd>K</kbd></dt><dd>依次轻击、轻击、重击，打出三连击</dd>
+        <dt>空中 <kbd>J</kbd><kbd>K</kbd></dt><dd>轻击命中后接重击，向下砸落</dd>
+        <dt><kbd>E</kbd> 换武器</dt><dd>空手走近自动拾取。持武器时按 E 交换，余弹随枪保留。</dd>
+        <dt>手枪 <kbd>J</kbd> / <kbd>K</kbd></dt><dd>单发 / 换弹。每匣 30 发，初始备用 2 匣。换下弹匣的余弹丢弃。</dd>
+        <dt>长棍</dt><dd>站立按 J 跨步前捅，按 K 小跳重落。空中按 J 跳跃棍击，按 K 顺势下落。两种重落都是脚先落地，棍梢砸地时造成一次伤害。趴下按 J 或 K 贴地前捅。</dd>
+        <dt>消防斧</dt><dd>站立或跳起按 J 举斧下劈，趴地按 J 低砍。站立或跳起按 K，旋风斧扫过前后。</dd>
+        <dt>按住 <kbd>L</kbd></dt><dd>格挡正面近战和螺帽。按 S 趴下躲过手枪子弹，跳过地面震波。</dd>
+      </dl>
+      <div id="panel-actions" class="actions"></div>
+    </div>
+  </dialog>
+</body>
+</html>

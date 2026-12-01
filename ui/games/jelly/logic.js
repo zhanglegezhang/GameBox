@@ -5,6 +5,7 @@ const JellyRules = (() => {
   const COLS = 12;
   const ROWS = 24;
   const PREVIEW_COUNT = 3;
+  const REPLACE_AFTER = 30; // 连续没有新道具落盘的块数
 
   const COLORS = {
     I: '#4dd4ff', J: '#4f7cff', L: '#ff9f43',
@@ -55,33 +56,124 @@ const JellyRules = (() => {
   };
 
   const CLEAR_TIME = 280;  // 消行闪烁时长
-
+  const SWEEP_FULL_ROWS = 2;
+  const SWEEP_MAX_CELLS = COLS * SWEEP_FULL_ROWS + COLS / 2;
+  const SWEEP_TIME = 1000;
   const FILL_COLOR = '#fffaf0'; // 补充道具：米白色
 
   const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 
   // 固定道具概率；减速 up 按等级动态算：等级 n → n/1.5 %（6 级 = 4%）
-  const PW_RATE = { m1: 0.015, m2: 0.008, m3: 0.004, m4: 0.002, bomb: 0.015, fill: 0.015, p1: 0.015, p2: 0.008 };
-  const PW_KINDS = ['up', 'm1', 'm2', 'm3', 'm4', 'bomb', 'fill', 'p1', 'p2'];
+  const FOUR_LINE_RATE = 0.002;
+  const BAJIE_RATE = 0.10; // 便于试玩的临时基础出现率。
+  const PW_RATE = { m1: 0.015, m2: 0.008, m3: 0.004, m4: FOUR_LINE_RATE, bomb: 0.015, fill: 0.015, p1: 0.015, p2: 0.008, bajie: BAJIE_RATE, sweep: FOUR_LINE_RATE / 2 };
+  const PW_KINDS = ['up', ...Object.keys(PW_RATE)];
+  const PAIR_MARKS = { sweep: ['crown', 'armor'], bajie: ['rake', 'helm'] };
+  const isPairPowerup = kind => Object.hasOwn(PAIR_MARKS, kind);
+  const isRegalia = kind => Boolean(PW_STYLE[kind]?.pairKind);
   // 棋盘占用行数 + 现有道具格数：-3/-4 解锁条件、早期道具数量上限都基于它
   function boardStats(b) {
     let rows = 0, pws = 0;
+    const pairs = new Set();
     if (!b) return { rows, pws };
     for (let y = 0; y < ROWS; y++) {
       let has = false;
       for (let x = 0; x < COLS; x++) {
         const c = b[y][x];
-        if (c) { has = true; if (c.pw) pws++; }
+        if (!c) continue;
+        has = true;
+        if (c.pair) pairs.add(c.pair);
+        else if (c.pw) pws++;
       }
       if (has) rows++;
     }
-    return { rows, pws };
+    return { rows, pws: pws + pairs.size };
   }
 
   function pwUpRate(level) { return Math.max(1, level) / 150; } // 等级/1.5 %：1→0.67%，6→4%
 
   function atPowerupLimit(rows, pws) {
     return rows < 10 && pws >= 3;
+  }
+
+  function replacementDue(board, dryLocks = 0) {
+    if (dryLocks >= REPLACE_AFTER) {
+      const { rows, pws } = boardStats(board);
+      return atPowerupLimit(rows, pws);
+    }
+    return false;
+  }
+
+  // 在写入新落点前调用。旧道具变成普通格，颜色、位置和动画数据都保留。
+  function replaceLowestPowerup(board) {
+    for (let y = ROWS - 1; y >= 0; y--) {
+      for (let x = 0; x < COLS; x++) {
+        const cell = board[y][x];
+        if (!cell || !cell.pw) continue;
+        const kind = cell.pw;
+        if (cell.pair) retirePair(board, cell.pair);
+        else cell.pw = null;
+        return { x, y, kind };
+      }
+    }
+    return null;
+  }
+
+  function retirePair(board, pair) {
+    for (const row of board) for (const cell of row) {
+      if (cell?.pair !== pair) continue;
+      cell.pw = null;
+      delete cell.pair;
+      delete cell.primed;
+    }
+  }
+
+  function sweepTargets(board, direction = 'rtl') {
+    const hits = [];
+    let rows = 0;
+    for (let y = 0; y < ROWS && rows <= SWEEP_FULL_ROWS; y++) {
+      const occupied = [];
+      board[y].forEach((cell, x) => { if (cell) occupied.push({ x, y }); });
+      if (!occupied.length) continue;
+      if (rows < SWEEP_FULL_ROWS || occupied.length <= COLS / 2) {
+        hits.push(...occupied);
+      } else {
+        // 原式从左端起隔格；镜像从最右实格起数，空列不占序号。
+        const first = direction === 'ltr' ? (occupied.length - 1) % 2 : 0;
+        for (let i = first; i < occupied.length; i += 2) hits.push(occupied[i]);
+      }
+      rows++;
+    }
+    return hits;
+  }
+
+  function chooseRakeRightColumn(board, roll = Math.random()) {
+    // 行号越小，堆顶越高。列中的空洞不改变堆顶高度。
+    const tops = Array.from({ length: COLS }, (_, x) => {
+      const y = board.findIndex(row => row[x]);
+      return y < 0 ? ROWS : y;
+    });
+    const top = Math.min(...tops);
+    if (top === ROWS) return -1;
+    const peaks = tops.flatMap((y, x) => y === top ? [x] : []);
+    // 每个并列峰分两个等宽签位，先等概率选峰，左右邻列同高时再用签位区分。
+    const slot = Math.floor(roll * peaks.length * 2);
+    const peak = peaks[Math.floor(slot / 2)];
+    const leftTop = tops[peak - 1] ?? Infinity;
+    const rightTop = tops[peak + 1] ?? Infinity;
+    if (leftTop === rightTop) return peak + slot % 2;
+    return rightTop < leftTop ? peak + 1 : peak;
+  }
+
+  function rakeTargets(board, rightColumn = chooseRakeRightColumn(board)) {
+    const hits = [];
+    const leftColumn = Math.max(0, rightColumn - 1);
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = leftColumn; x <= rightColumn; x++) {
+        if (board[y][x]) hits.push({ x, y });
+      }
+    }
+    return hits;
   }
 
   // 出现节奏：递增概率 + 硬保底，避免"有时连出、有时很久不出"。
@@ -99,7 +191,7 @@ const JellyRules = (() => {
       for (let k = 0; k < PW_PITY; k++) { E += surv; surv *= 1 - Math.min(1, (k + 1) * base); }
       return 1 / E;
     };
-    let lo = 0, hi = 0.2;
+    let lo = 0, hi = 1;
     for (let i = 0; i < 60; i++) {
       const m = (lo + hi) / 2;
       if (rateOf(m) < target) lo = m; else hi = m;
@@ -110,6 +202,10 @@ const JellyRules = (() => {
   }
   // rowDelta 是道具触发时对棋盘行数的影响，同一批次直接求和。
   const PW_STYLE = {
+    crown: { color: '#ffe89b', glow: '#ffc84a', rowDelta: 0, pairKind: 'sweep' },
+    armor: { color: '#ffe89b', glow: '#ffc84a', rowDelta: 0, pairKind: 'sweep' },
+    rake: { color: '#ffe89b', glow: '#ffc84a', rowDelta: 0, pairKind: 'bajie' },
+    helm: { color: '#ffe89b', glow: '#ffc84a', rowDelta: 0, pairKind: 'bajie' },
     up: { text: '', color: '#4ade80', glow: '#22c55e', rowDelta: 0 },
     m1: { text: '-1', color: '#ffffff', glow: '#facc15', rowDelta: -1 },
     m2: { text: '-2', color: '#dcfce7', glow: '#86efac', rowDelta: -2 },
@@ -121,26 +217,15 @@ const JellyRules = (() => {
     p2: { text: '+2', color: '#ffffff', glow: '#ef4444', rowDelta: 2 }
   };
 
-  // 随机决定一个方块是否带道具、带哪种、在哪一格（记为 rot=0 时的形状内坐标）。
-  // ①按"递增概率 + 硬保底"决定这块出不出（base 随当前可用道具总概率动态校准）；
-  // ②出了按各自概率选种类：up 为等级动态值；-3 需棋盘 ≥3 行、-4 需 ≥4 行；
-  // ③预估行数 <10 且已有 3 个道具时不再生成，≥10 行取消上限。
-  function rollPowerup(type, board, level, streak, random = Math.random) {
-    const st = boardStats(board);
-    // 队列提前 3 块生成：这三块会先落地，按"落地时棋盘增加 3 行"预估判断
-    const rows = st.rows + PREVIEW_COUNT;
-    if (atPowerupLimit(rows, st.pws)) { streak.attempt += 1; return null; }
-    const up = pwUpRate(level);
+  function powerupPool(rows, level) {
     const avail = PW_KINDS.filter((k) => (k === 'm3' ? rows >= 3 : k === 'm4' ? rows >= 4 : true));
-    let total = 0;
-    for (const k of avail) total += (k === 'up' ? up : PW_RATE[k]);
-    const base = pwBaseFor(total);
-    const p = streak.attempt >= PW_PITY ? 1 : Math.min(1, streak.attempt * base);
-    if (random() >= p) {
-      streak.attempt += 1;
-      return null;
-    }
-    streak.attempt = 1;
+    const fixed = avail.reduce((sum, k) => sum + (PW_RATE[k] ?? 0), 0);
+    // 单块只抽一个道具。极高等级时，减速最多使用固定道具以外的剩余概率。
+    const up = Math.min(pwUpRate(level), 1 - fixed);
+    return { up, avail, total: up + fixed };
+  }
+
+  function drawPowerup(type, { up, avail, total }, random) {
     let r = random() * total;
     let kind = avail[0];
     for (const k of avail) {
@@ -152,7 +237,34 @@ const JellyRules = (() => {
     const cells = [];
     shape.forEach((row, y) => row.forEach((v, x) => { if (v) cells.push([y, x]); }));
     const [sy, sx] = cells[Math.floor(random() * cells.length)];
+    if (isPairPowerup(kind)) {
+      const neighbors = cells.filter(([y, x]) => Math.abs(y - sy) + Math.abs(x - sx) === 1);
+      const [y, x] = neighbors[Math.floor(random() * neighbors.length)];
+      return { kind, sy, sx, other: { sy: y, sx: x } };
+    }
     return { sy, sx, kind };
+  }
+
+  // 队列提前三块生成，按预计行数判数量上限和 −3/−4 的解锁门槛。
+  function rollPowerup(type, board, level, streak, random = Math.random) {
+    const st = boardStats(board);
+    const rows = st.rows + PREVIEW_COUNT;
+    if (atPowerupLimit(rows, st.pws)) { streak.attempt += 1; return null; }
+    const pool = powerupPool(rows, level);
+    const base = pwBaseFor(pool.total);
+    const p = streak.attempt >= PW_PITY ? 1 : Math.min(1, streak.attempt * base);
+    if (random() >= p) {
+      streak.attempt += 1;
+      return null;
+    }
+    streak.attempt = 1;
+    return drawPowerup(type, pool, random);
+  }
+
+  // 替换名额已经确定，只抽道具种类与形状内的格子，不推进普通生成保底。
+  function forcedPowerup(type, board, level, random = Math.random) {
+    const rows = boardStats(board).rows + PREVIEW_COUNT;
+    return drawPowerup(type, powerupPool(rows, level), random);
   }
 
   // 形状内坐标随旋转态换算（顺时针 90°：(r,c) → (c, N-1-r)），道具因此跟着格子一起转
@@ -163,16 +275,27 @@ const JellyRules = (() => {
     return [r, c];
   }
 
+  function powerupMarks(type, rot, pw) {
+    if (!pw) return [];
+    const mark = (pos, kind) => {
+      const [y, x] = pwPos(type, rot, pos);
+      return { y, x, kind };
+    };
+    if (!isPairPowerup(pw.kind)) return [mark(pw, pw.kind)];
+    const [first, second] = PAIR_MARKS[pw.kind];
+    return [mark(pw, first), mark(pw.other, second)];
+  }
+
   function pieceCells(pc) {
     const shape = PIECES[pc.type][pc.rot];
-    const [py, px] = pc.pw ? pwPos(pc.type, pc.rot, pc.pw) : [-1, -1];
+    const marks = powerupMarks(pc.type, pc.rot, pc.pw);
     const out = [];
     for (let y = 0; y < shape.length; y++) {
       for (let x = 0; x < shape[y].length; x++) {
         if (!shape[y][x]) continue;
         const by = pc.y + y;
         if (by < 0) continue;
-        out.push({ x: pc.x + x, y: by, c: COLORS[pc.type], pw: y === py && x === px ? pc.pw.kind : undefined });
+        out.push({ x: pc.x + x, y: by, c: COLORS[pc.type], pw: marks.find(m => m.y === y && m.x === x)?.kind });
       }
     }
     return out;
@@ -337,19 +460,23 @@ const JellyRules = (() => {
   }
 
   // 队列生成按预计行数判断，幽灵和锁定则用落地前的实际棋盘。
-  function landingCells(board, piece) {
-    if (piece.pw) {
+  function landingCells(board, piece, dryLocks = 0) {
+    if (piece.pw && dryLocks < REPLACE_AFTER) {
       const { rows, pws } = boardStats(board);
       if (atPowerupLimit(rows, pws)) return pieceCells({ ...piece, pw: null });
     }
-    return pieceCells(piece);
+    const cells = pieceCells(piece);
+    if (isPairPowerup(piece.pw?.kind) && cells.filter(c => c.pw).length !== 2) {
+      for (const c of cells) c.pw = undefined;
+    }
+    return cells;
   }
 
   // 幽灵与落盘共用坍塌判定，预测时只修改棋盘副本。
-  function ghostCells(board, piece) {
+  function ghostCells(board, piece, dryLocks = 0) {
     let distance = 0;
     while (!collides(board, piece, 0, distance + 1)) distance++;
-    const landed = landingCells(board, { ...piece, y: piece.y + distance });
+    const landed = landingCells(board, { ...piece, y: piece.y + distance }, dryLocks);
     const copy = board.map(row => row.slice());
     return settleStructure(landed, copy).cells;
   }
@@ -364,7 +491,7 @@ const JellyRules = (() => {
         const x = bx + dx;
         if (x < 0 || x >= COLS) continue;
         const cell = b[y][x];
-        if (cell) out.push({ x, y, c: cell.c, pw: cell.pw });
+        if (cell) out.push({ ...cell, x, y });
       }
     }
     return out;
@@ -382,9 +509,10 @@ const JellyRules = (() => {
   }
 
   return {
-    COLS, ROWS, PREVIEW_COUNT, COLORS, PIECES, KICKS, CLEAR_TIME, FILL_COLOR, PW_STYLE,
-    emptyBoard, boardStats, pwUpRate, pwBaseFor, rollPowerup, pwPos, pieceCells,
-    collides, landingCells, settleStructure, ghostCells, bombArea, nearestEmpty
+    COLS, ROWS, PREVIEW_COUNT, REPLACE_AFTER, COLORS, PIECES, KICKS, CLEAR_TIME, FILL_COLOR, PW_STYLE,
+    emptyBoard, boardStats, pwUpRate, pwBaseFor, rollPowerup, forcedPowerup, replacementDue, replaceLowestPowerup, pwPos, pieceCells,
+    collides, landingCells, settleStructure, ghostCells, bombArea, nearestEmpty,
+    isRegalia, isPairPowerup, powerupMarks, retirePair, sweepTargets, rakeTargets, chooseRakeRightColumn, SWEEP_MAX_CELLS, SWEEP_TIME
   };
 })();
 

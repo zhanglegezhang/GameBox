@@ -4,7 +4,7 @@
       "id": "jelly",
       "name": "苏联解体",
       "subtitle": "COLLAPSE",
-      "description": "结构不稳就会塌：悬空多于支撑时，悬空部分断裂掉落，落下的部分继续判定。",
+      "description": "解体方块落地时，如果悬空格比有支撑的格子多，悬空部分就会断开，落下后还可能再次断裂。",
       "folder": "jelly",
       "entry": "index.html",
       "cover": "cover.svg",
@@ -14,7 +14,7 @@
         "物理"
       ],
       "accent": "#ff7a3d",
-      "version": "0.4.2"
+      "version": "0.9.2"
     },
     {
       "id": "tetris",
@@ -30,7 +30,20 @@
         "经典"
       ],
       "accent": "#4dd4ff",
-      "version": "1.0.0"
+      "version": "1.1.0"
+    },
+    {
+      "id": "ironfist",
+      "name": "波兰铁拳",
+      "subtitle": "WARSAW IRON FIST",
+      "description": "穿过华沙旧厂区，拾取长棍、手枪和消防斧，迎战街头混混与铁锤工头。",
+      "folder": "ironfist",
+      "entry": "index.html",
+      "cover": "cover.webp",
+      "hero": "cover.webp",
+      "tags": ["动作格斗", "横版闯关"],
+      "accent": "#ef7054",
+      "version": "0.2.8"
     }
   ]
 }

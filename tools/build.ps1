@@ -1,7 +1,56 @@
-param([switch]$TestNative)
+param([switch]$TestNative, [switch]$VerifyRelease, [string]$ExecutablePath)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
+
+function Get-GameBoxFileHash([string]$path) {
+    $stream = [IO.File]::OpenRead((Get-Item -LiteralPath $path).FullName)
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '') }
+    finally { $stream.Dispose(); $algorithm.Dispose() }
+}
+
+function Get-GameBoxSourceHash {
+    $names = @('build.bat', 'tools/build.ps1', 'src-tauri/build.rs', 'src-tauri/Cargo.toml',
+        'src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json')
+    foreach ($tree in @('ui', 'src-tauri/src', 'src-tauri/icons', 'src-tauri/capabilities')) {
+        foreach ($file in Get-ChildItem -LiteralPath $tree -File -Recurse) {
+            $names += $file.FullName.Substring($root.Length + 1).Replace('\', '/')
+        }
+    }
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    $rows = foreach ($name in $names) {
+        $hash = Get-GameBoxFileHash $name
+        "$name $hash"
+    }
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes([string]::Join([char]10, [string[]]$rows))
+        return [BitConverter]::ToString($algorithm.ComputeHash($bytes)).Replace('-', '')
+    } finally { $algorithm.Dispose() }
+}
+
+function Assert-GameBoxBuild([string]$file, [string]$hash) {
+    $binary = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file))
+    if (!$binary.Contains("GameBoxSource/v1:$hash")) {
+        throw "GameBox.exe does not match the current project sources. Rebuild before testing."
+    }
+}
+
+$sourceHash = Get-GameBoxSourceHash
+$destination = Join-Path $root 'GameBox.exe'
+if ($VerifyRelease) {
+    if (!$ExecutablePath) { $ExecutablePath = $destination }
+    $file = (Get-Item -LiteralPath $ExecutablePath).FullName
+    Assert-GameBoxBuild $file $sourceHash
+    $fileHash = Get-GameBoxFileHash $file
+    if ($fileHash -ne (Get-GameBoxFileHash $destination)) {
+        throw 'Test executable differs from the current root GameBox.exe.'
+    }
+    Write-Output "Verified build $sourceHash / EXE SHA256 $fileHash"
+    exit 0
+}
+$env:GAMEBOX_SOURCE_FINGERPRINT = $sourceHash
 
 $target = 'x86_64-pc-windows-msvc'
 $toolchain = "stable-$target"
@@ -53,7 +102,8 @@ if ($inspector) {
         throw 'The release requires an external WebView2Loader.dll. The single-file build failed.'
     }
 }
-$destination = Join-Path $root 'GameBox.exe'
+if ((Get-GameBoxSourceHash) -ne $sourceHash) { throw 'Sources changed during compilation. Rebuild before testing.' }
+Assert-GameBoxBuild $source $sourceHash
 $staged = Join-Path $root ('GameBox.' + [guid]::NewGuid().ToString('N') + '.new')
 try {
     [IO.File]::Copy($source, $staged)

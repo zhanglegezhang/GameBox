@@ -200,3 +200,8 @@ body.immersive .exit-full { display: flex; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+.session-dialog { width: min(90vw, 390px); padding: 24px; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 20px 70px #0006; }
+.session-dialog::backdrop { background: #080909b3; }
+.session-dialog h2 { margin: 0 0 10px; font-size: 22px; }
+.session-dialog p { margin: 0 0 22px; line-height: 1.6; }
+.session-dialog form { display: flex; gap: 10px; align-items: center; justify-content: flex-end; }

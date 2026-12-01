@@ -21,6 +21,8 @@ use std::path::{Component, Path, PathBuf};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, AssetResolver, Manager, Wry};
 
+mod session_store;
+
 /// 编译进 exe 的前端资源解析器，setup 时注入到全局状态
 struct Embedded(AssetResolver<Wry>);
 
@@ -84,12 +86,19 @@ struct Library {
 
 /* ----------------------------- 路径工具 ----------------------------- */
 
+fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
+  if let Some(value) = std::env::var_os("GAMEBOX_TEST_DATA_DIR") {
+    let dir = PathBuf::from(value);
+    if !dir.is_absolute() {
+      return Err("GAMEBOX_TEST_DATA_DIR 必须是绝对路径".into());
+    }
+    return Ok(dir);
+  }
+  app.path().app_data_dir().map_err(|e| format!("无法定位数据目录: {e}"))
+}
+
 fn user_root(app: &AppHandle) -> Result<PathBuf, String> {
-  let dir = app
-    .path()
-    .app_data_dir()
-    .map_err(|e| format!("无法定位数据目录: {e}"))?
-    .join("games");
+  let dir = data_root(app)?.join("games");
   if !dir.exists() {
     fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败: {e}"))?;
   }
@@ -97,7 +106,7 @@ fn user_root(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn store_file(app: &AppHandle) -> Result<PathBuf, String> {
-  let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+  let dir = data_root(app)?;
   fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
   Ok(dir.join("library.json"))
 }
@@ -177,7 +186,7 @@ fn write_user_manifest(app: &AppHandle, entries: &[Entry]) -> Result<(), String>
 
 #[tauri::command]
 fn list_games(app: AppHandle) -> Result<Library, String> {
-  let store = read_store(app.clone()).unwrap_or_else(|_| json!({ "games": {} }));
+  let store = read_store(app.clone())?;
   let stats_map = store.get("games").cloned().unwrap_or_else(|| json!({}));
   let user_dir = user_root(&app)?;
 
@@ -266,19 +275,56 @@ fn read_store(app: AppHandle) -> Result<Value, String> {
   let file = store_file(&app)?;
   match fs::read_to_string(&file) {
     Ok(text) => serde_json::from_str::<Value>(&text).map_err(|e| e.to_string()),
-    Err(_) => Ok(json!({
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({
       "settings": { "theme": "dark", "sound": true },
       "games": {},
       "lastGame": Value::Null
     })),
+    Err(e) => Err(format!("读取游戏库失败: {e}")),
   }
 }
 
+async fn run_disk_io<T: Send + 'static>(
+  action: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+  tauri::async_runtime::spawn_blocking(action).await.map_err(|e| format!("磁盘任务中断: {e}"))?
+}
+
 #[tauri::command]
-fn write_store(app: AppHandle, data: Value) -> Result<(), String> {
-  let file = store_file(&app)?;
-  let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
-  fs::write(&file, text).map_err(|e| format!("保存失败: {e}"))
+async fn write_store(app: AppHandle, data: Value) -> Result<(), String> {
+  run_disk_io(move || {
+    let file = store_file(&app)?;
+    let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
+    let _guard = session_store::lock(&file.with_extension("lock")).map_err(|e| format!("保存失败: {e}"))?;
+    session_store::atomic_write(&file, text.as_bytes()).map_err(|e| format!("保存失败: {e}"))
+  }).await
+}
+
+fn checkpoint_dir(app: &AppHandle) -> Result<PathBuf, String> {
+  data_root(app).map(|p| p.join("checkpoints")).map_err(|e| format!("CHECKPOINT_IO: {e}"))
+}
+
+#[tauri::command]
+async fn checkpoint_load(app: AppHandle, game_id: String) -> Result<session_store::Checkpoint, String> {
+  run_disk_io(move || session_store::load(&checkpoint_dir(&app)?, &game_id)).await
+}
+
+#[tauri::command]
+async fn checkpoint_put(app: AppHandle, game_id: String, expected_revision: u64, snapshot: Value) -> Result<session_store::Checkpoint, String> {
+  if !snapshot.is_object() {
+    return Err("CHECKPOINT_INVALID: 存档必须是 JSON 对象".into());
+  }
+  run_disk_io(move || session_store::update(&checkpoint_dir(&app)?, &game_id, expected_revision, snapshot)).await
+}
+
+#[tauri::command]
+async fn checkpoint_clear(app: AppHandle, game_id: String, expected_revision: u64) -> Result<session_store::Checkpoint, String> {
+  run_disk_io(move || session_store::update(&checkpoint_dir(&app)?, &game_id, expected_revision, Value::Null)).await
+}
+
+#[tauri::command]
+async fn checkpoint_discard_corrupt(app: AppHandle, game_id: String) -> Result<session_store::Checkpoint, String> {
+  run_disk_io(move || session_store::discard_corrupt(&checkpoint_dir(&app)?, &game_id)).await
 }
 
 #[derive(Serialize)]
@@ -374,6 +420,7 @@ fn startup_game() -> Option<String> {
 fn app_info() -> Value {
   json!({
     "version": env!("CARGO_PKG_VERSION"),
+      "buildStamp": env!("GAMEBOX_BUILD_STAMP"),
     "runtime": "Tauri 2 + WebView2",
     "arch": std::env::consts::ARCH
   })
@@ -500,6 +547,10 @@ fn main() {
       list_games,
       read_store,
       write_store,
+      checkpoint_load,
+      checkpoint_put,
+      checkpoint_clear,
+      checkpoint_discard_corrupt,
       import_game,
       open_games_dir,
       startup_game,

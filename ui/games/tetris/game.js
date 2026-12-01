@@ -90,6 +90,7 @@
   let canHold = true;
   let bag = [];
   let queue = [];
+  let randomState = 0;
   let score = 0, level = 1, lines = 0;
   let dropAcc = 0, lockAcc = 0, lockResets = 0;
   let clearing = null;   // { rows: [], t: number }
@@ -99,7 +100,8 @@
   let lastTs = 0;
 
   let combo = -1;              // -1 = 断连，0 = 首次消行
-  let countdown = 0;           // 开局倒数剩余（ms），<=0 表示可以操作
+  let countdown = -421;        // 开局倒数剩余（ms），<=0 表示可以操作
+  let resumeRemaining = 0;     // 恢复倒数期间冻结全部对局计时器
   let countdownEnd = 0;        // 倒数结束的壁钟时间戳（不受掉帧影响）
   let lastCount = 0;
   const labels = [];           // 飘字
@@ -110,6 +112,78 @@
   let flash = 0;     // 白闪强度 0~1
 
   const keys = { left: false, right: false, down: false, dir: 0, dasAcc: 0, arrAcc: 0, softAcc: 0 };
+
+  function releaseKeys() {
+    Object.assign(keys, { left: false, right: false, down: false, dir: 0, dasAcc: 0, arrAcc: 0, softAcc: 0 });
+  }
+
+  function captureSession() {
+    if (!started || over) return null;
+    return {
+      schema: 1, game: 'tetris',
+      board: board.map(row => row.slice()), piece: { ...piece },
+      bag: bag.slice(), queue: queue.slice(), randomState, holdType, canHold,
+      score, level, lines, combo, dropAcc, lockAcc, lockResets, paused,
+      clearing: clearing ? { rows: clearing.rows.slice(), t: clearing.t } : null,
+      hitStop: Math.max(0, hitStop),
+      countdown: Math.max(-421, countdownEnd ? countdownEnd - performance.now() : countdown)
+    };
+  }
+
+  // 消行闪烁时当前块已经写入棋盘，尚未计分；其它阶段的当前块必须能自由占据其位置。
+  function validSession(s) {
+    const between = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
+    const integer = (v, min, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && between(v, min, max);
+    const types = Object.keys(PIECES);
+    const colors = Object.values(COLORS);
+    if (!s || s.schema !== 1 || s.game !== 'tetris' || !Array.isArray(s.board) || s.board.length !== ROWS ||
+        !s.board.every(row => Array.isArray(row) && row.length === COLS && row.every(c => c === null || colors.includes(c))) ||
+        !Array.isArray(s.queue) || s.queue.length !== 5 || !s.queue.every(t => types.includes(t)) ||
+        !Array.isArray(s.bag) || !integer(s.bag.length, 6, 12) || !s.bag.every(t => types.includes(t)) ||
+        !integer(s.randomState, 0, 0xffffffff) ||
+        !(s.holdType === null || types.includes(s.holdType)) || typeof s.canHold !== 'boolean' ||
+        typeof s.paused !== 'boolean' || !integer(s.score, 0) || !integer(s.lines, 0) ||
+        s.level !== Math.floor(s.lines / 10) + 1 || !integer(s.combo, -1, s.lines) ||
+        !between(s.countdown, -421, 3000) || !between(s.hitStop, 0, CLEAR_TIME) ||
+        !between(s.dropAcc, 0, 760) || !between(s.lockAcc, 0, LOCK_DELAY + 50) ||
+        !integer(s.lockResets, 0, MAX_LOCK_RESETS)) return false;
+
+    const full = s.board.map((row, i) => row.every(Boolean) ? i : -1).filter(i => i >= 0);
+    if (s.clearing === null) {
+      if (full.length) return false;
+    } else if (!s.clearing || !Array.isArray(s.clearing.rows) || !between(s.clearing.t, 0, CLEAR_TIME) ||
+               !integer(full.length, 1, 4) || full.length !== s.clearing.rows.length ||
+               !full.every((y, i) => y === s.clearing.rows[i])) return false;
+
+    const p = s.piece;
+    if (!p || !types.includes(p.type) || !integer(p.rot, 0, 3) ||
+        !integer(p.x, -3, COLS - 1) || !integer(p.y, -ROWS, ROWS - 1)) return false;
+    return PIECES[p.type][p.rot].every((row, dy) => row.every((filled, dx) => {
+      if (!filled) return true;
+      const x = p.x + dx, y = p.y + dy;
+      return x >= 0 && x < COLS && y < ROWS && (y < 0 || s.board[y][x] === (s.clearing ? COLORS[p.type] : null));
+    }));
+  }
+
+  function restoreSession(s) {
+    if (!validSession(s)) throw new Error('经典俄罗斯方块存档无效');
+    board = s.board.map(row => row.slice());
+    piece = { type: s.piece.type, rot: s.piece.rot, x: s.piece.x, y: s.piece.y };
+    bag = s.bag.slice(); queue = s.queue.slice(); randomState = s.randomState;
+    holdType = s.holdType; canHold = s.canHold;
+    score = s.score; level = s.level; lines = s.lines; combo = s.combo;
+    dropAcc = s.dropAcc; lockAcc = s.lockAcc; lockResets = s.lockResets;
+    clearing = s.clearing ? { rows: s.clearing.rows.slice(), t: s.clearing.t } : null;
+    countdown = s.countdown; countdownEnd = 0; lastCount = 0;
+    hitStop = s.hitStop; punch = 0; flash = 0; shake.t = 0;
+    particles.length = 0; labels.length = 0; shownScore = -1;
+    releaseKeys();
+    started = true; over = false; paused = false;
+    resumeRemaining = 3000;
+    lastTs = performance.now();
+    hideOverlay(); drawMini(); updateHud(); draw();
+    send('score', { score, level, lines });
+  }
 
   /* ---------------- DOM ---------------- */
   const boardCv = document.getElementById('board');
@@ -217,10 +291,18 @@
   /* ---------------- 逻辑 ---------------- */
   const emptyBoard = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 
+  // 七袋使用独立的可保存随机序列。画面粒子和音效所用的随机数不会改变下一袋。
+  function gameRandom() {
+    randomState = (randomState + 0x6d2b79f5) >>> 0;
+    let n = Math.imul(randomState ^ (randomState >>> 15), 1 | randomState);
+    n ^= n + Math.imul(n ^ (n >>> 7), 61 | n);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  }
+
   function refill() {
     const types = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
     for (let i = types.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(gameRandom() * (i + 1));
       [types[i], types[j]] = [types[j], types[i]];
     }
     bag.push(...types);
@@ -260,6 +342,7 @@
     if (collide(piece, dx, 0)) return false;
     piece.x += dx;
     if (grounded()) resetLock();
+    window.GameSession?.changed();
     return true;
   }
 
@@ -269,6 +352,7 @@
     score += 1;
     dropAcc = 0;
     updateHud();
+    window.GameSession?.changed();
     return true;
   }
 
@@ -290,6 +374,7 @@
         piece.y += ky;
         piece.rot = to;
         if (grounded()) resetLock();
+        window.GameSession?.changed();
         sfx.rotate();
         return true;
       }
@@ -322,6 +407,7 @@
     canHold = false;
     sfx.hold();
     drawMini();
+    if (!over) window.GameSession?.changed(true);
   }
 
   // 1 级 760ms/行，之后每级约 -20%，10 级约 100ms，15 级封顶 50ms
@@ -432,6 +518,7 @@
     }
     updateHud();
     send('score', { score, level, lines });
+    if (!over) window.GameSession?.changed(true);
   }
 
   function resolveClear() {
@@ -497,11 +584,13 @@
     spawn();
     updateHud();
     send('score', { score, level, lines });
+    if (!over) window.GameSession?.changed(true);
   }
 
   function gameOver() {
     over = true;
     paused = false;
+    window.GameSession?.ended();
     sfx.over();
     send('gameover', { score, level, lines });
     showOverlay('游戏结束', `得分 ${score}\n消行 ${lines} · 等级 ${level}`, '再来一局', '返回游戏库', () => {
@@ -513,13 +602,19 @@
   }
 
   function pause(force) {
-    if (over || (!started && !force)) return;
+    if (over || !started) return;
     if (paused && force) return;
+    if (countdownEnd) {
+      countdown = Math.max(-421, countdownEnd - performance.now());
+      countdownEnd = 0;
+    }
+    releaseKeys();
     paused = true;
     showOverlay('已暂停', '按 Esc 继续', '继续', '重新开始', resume, () => {
-      hideOverlay();
-      restart();
+      if (window.GameSession) window.GameSession.requestRestart();
+      else restart();
     });
+    window.GameSession?.changed(true);
   }
 
   function resume() {
@@ -527,10 +622,13 @@
     paused = false;
     hideOverlay();
     lastTs = performance.now();
+    if (!resumeRemaining && countdown > -420) countdownEnd = lastTs + countdown;
+    window.GameSession?.changed(true);
   }
 
   function restart() {
     board = emptyBoard();
+    randomState = Math.floor(Math.random() * 0x100000000);
     bag = [];
     queue = [];
     for (let i = 0; i < 5; i++) queue.push(nextType());
@@ -549,6 +647,8 @@
     hitStop = 0; punch = 0; flash = 0; shownScore = -1;
     countdownEnd = performance.now() + 3000;
     countdown = 3000;
+    resumeRemaining = 0;
+    releaseKeys();
     lastCount = 0;
     hideOverlay();
     spawn(nextType());
@@ -556,6 +656,7 @@
     drawMini();
     lastTs = performance.now();
     send('score', { score, level, lines });
+    window.GameSession?.changed(true);
   }
 
   /* ---------------- 规则浮层 ---------------- */
@@ -759,9 +860,10 @@
     }
 
     // 开局倒数
-    if (countdown > -420) {
-      const n = countdown > 0 ? Math.ceil(countdown / 1000) : 0;
-      const p = n > 0 ? 1 - (countdown % 1000) / 1000 : 1 + countdown / 420;
+    const displayCountdown = resumeRemaining || countdown;
+    if (displayCountdown > -420) {
+      const n = displayCountdown > 0 ? Math.ceil(displayCountdown / 1000) : 0;
+      const p = n > 0 ? 1 - (displayCountdown % 1000) / 1000 : 1 + displayCountdown / 420;
       const txt = n > 0 ? String(n) : 'GO!';
       const scale = n > 0 ? 1.35 - 0.35 * p : 0.92 + 0.28 * p;
       const alpha = n > 0 ? 1 - 0.5 * p * p * p : 1 - p;
@@ -850,7 +952,17 @@
   /* ---------------- 主循环 ---------------- */
   function update(dt) {
     // 倒数与特效在暂停时也要冻结，但暂停前要先把它们推进完
-    if (paused || over) return;
+    if (!started || paused || over) return;
+    if (resumeRemaining > 0) {
+      const previous = Math.ceil(resumeRemaining / 1000);
+      resumeRemaining = Math.max(0, resumeRemaining - dt);
+      if (!resumeRemaining) {
+        // 玩家已经看完恢复倒数，开局倒数无需再重复一次。
+        countdown = -421;
+        sfx.go();
+      } else if (Math.ceil(resumeRemaining / 1000) !== previous) sfx.tick();
+      return;
+    }
 
     // 顿帧：所有逻辑连同特效一起冻结，制造"命中停顿"
     if (hitStop > 0) {
@@ -938,7 +1050,7 @@
   }
 
   function frame(ts) {
-    const dt = Math.min(50, ts - (lastTs || ts));
+    const dt = Math.max(0, Math.min(50, ts - (lastTs || ts)));
     lastTs = ts;
     update(dt);
     draw();
@@ -962,7 +1074,7 @@
       return;
     }
 
-    if (!started || paused || over || clearing || countdown > 0) return;
+    if (!started || paused || over || clearing || resumeRemaining > 0 || countdown > 0) return;
     if (e.repeat) return;
 
     switch (k) {
@@ -1023,9 +1135,7 @@
 
   window.addEventListener('keydown', keyDown);
   window.addEventListener('keyup', keyUp);
-  window.addEventListener('blur', () => {
-    keys.dir = 0; keys.left = keys.right = keys.down = false;
-  });
+  window.addEventListener('blur', releaseKeys);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && started && !over && !paused) pause(true);
   });
@@ -1033,16 +1143,14 @@
 
   /* ---------------- 启动 ---------------- */
   board = emptyBoard();
-  for (let i = 0; i < 5; i++) queue.push(nextType());
   updateHud();
   layout();
-  spawn(nextType());
-  started = true;
-  countdownEnd = performance.now() + 3000;
-  countdown = 3000;
-  drawMini();
   send('ready', { name: '俄罗斯方块' });
-  send('score', { score: 0, level: 1, lines: 0 });
+  if (window.GameSession) {
+    window.GameSession.start({ capture: captureSession, restore: restoreSession, newGame: restart, freeze: () => pause(true) });
+  } else {
+    restart();
+  }
   requestAnimationFrame(frame);
 
 })();

@@ -76,6 +76,8 @@ const JellyAudio = (() => {
       notes.forEach((f, i) => setTimeout(() => beep(f, 0.12, 'triangle', 0.08), i * 75));
     },
     crack: () => { noise(0.12, 0.075, 3200); slide(180, 60, 0.22, 'triangle', 0.07); },
+    sweep: () => { slide(190, 730, 0.28, 'triangle', 0.055); noise(0.23, 0.055, 2400); },
+    sweepHit: () => { beep(1480, 0.12, 'triangle', 0.07); slide(220, 58, 0.20, 'triangle', 0.08); noise(0.12, 0.09, 3000); },
     boom: () => { slide(150, 26, 0.44, 'sine', 0.2); noise(0.22, 0.15, 240); setTimeout(() => beep(72, 0.3, 'sine', 0.1), 30); },
     hold: () => beep(440, 0.05, 'triangle', 0.035),
     drop: () => { beep(72, 0.1, 'sine', 0.08); noise(0.05, 0.05, 800); },

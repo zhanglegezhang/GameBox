@@ -3,8 +3,8 @@
 const { samplePowerups, seededRandom, rules, loadGame } = require('./jelly-test');
 const random = seededRandom(20261130);
 
-const KINDS = ['up', 'm1', 'm2', 'm3', 'm4', 'bomb', 'fill', 'p1', 'p2'];
-const TARGET = { up: 0.04, m1: 0.015, m2: 0.008, m3: 0.004, m4: 0.002, bomb: 0.015, fill: 0.015, p1: 0.015, p2: 0.008 };
+const TARGET = { up: 0.04, m1: 0.015, m2: 0.008, m3: 0.004, m4: 0.002, bomb: 0.015, fill: 0.015, p1: 0.015, p2: 0.008, bajie: 0.10, sweep: 0.001 };
+const KINDS = Object.keys(TARGET);
 const scenarios = [
   { name: 'A  当前 0 行 / 0 道具（预估 3 行）', rows: 0, pws: 0, n: 200000 },
   { name: 'B  当前 1 行 / 0 道具（预估 4 行）', rows: 1, pws: 0, n: 200000 },

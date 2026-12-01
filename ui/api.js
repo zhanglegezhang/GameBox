@@ -14,11 +14,19 @@
         return !max;
       },
       close: () => appWindow.close(),
+      destroy: () => appWindow.destroy(),
+      onCloseRequested: (callback) => appWindow.onCloseRequested(callback),
       setFullscreen: (on) => appWindow.setFullscreen(!!on)
     },
     data: {
       read: () => invoke('read_store'),
       write: (data) => invoke('write_store', { data })
+    },
+    checkpoints: {
+      load: (gameId) => invoke('checkpoint_load', { gameId }),
+      put: (gameId, expectedRevision, snapshot) => invoke('checkpoint_put', { gameId, expectedRevision, snapshot }),
+      clear: (gameId, expectedRevision) => invoke('checkpoint_clear', { gameId, expectedRevision }),
+      discardCorrupt: (gameId) => invoke('checkpoint_discard_corrupt', { gameId })
     },
     games: {
       list: () => invoke('list_games'),

@@ -1,0 +1,12 @@
+# The release fingerprint hashes the exact bytes of these build inputs.
+# Preserve their line endings in both checkouts and source archives.
+/build.bat -text
+/tools/build.ps1 -text
+/src-tauri/build.rs -text
+/src-tauri/Cargo.toml -text
+/src-tauri/Cargo.lock -text
+/src-tauri/tauri.conf.json -text
+/src-tauri/capabilities/** -text
+/src-tauri/icons/** -text
+/src-tauri/src/** -text
+/ui/** -text

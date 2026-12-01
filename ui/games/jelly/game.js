@@ -4,7 +4,9 @@
 
   const {
     COLS, ROWS, PREVIEW_COUNT, COLORS, KICKS, CLEAR_TIME, FILL_COLOR, PW_STYLE,
-    emptyBoard, collides, landingCells, settleStructure, bombArea, nearestEmpty
+    REPLACE_AFTER, replacementDue, forcedPowerup, replaceLowestPowerup,
+    emptyBoard, collides, landingCells, settleStructure, bombArea, nearestEmpty,
+    isRegalia, isPairPowerup, retirePair, sweepTargets, rakeTargets, chooseRakeRightColumn
   } = JellyRules;
   const sfx = JellyAudio;
   const streak = { attempt: 1 };
@@ -35,13 +37,14 @@
   const MAX_LOCK_RESETS = 15;
 
   /* ---------------- 状态 ---------------- */
-  let board;          // ROWS x COLS，null 或颜色
+  let board = emptyBoard();
   let piece;          // { type, rot, x, y }
   let holdSpec = null;  // 暂存的方块规格 { type, pw }
   let levelDrop = 0;    // 「减速」道具累计降低的等级数
   let canHold = true;
   let bag = [];
   let queue = [];
+  let dryLocks = 0;   // 连续没有新道具实际落盘的块数，达到替换门槛后保持到下一次道具落盘。
   let score = 0, level = 1, lines = 0;
   let dropAcc = 0, lockAcc = 0, lockResets = 0;
   let clearing = null;   // { rows: [], t: number }
@@ -54,14 +57,18 @@
   let over = false;
   let started = false;
   let lastTs = 0;
+  let randomState = 0;
+  let resumeRemaining = 0;
 
   let combo = -1;              // -1 = 断连，0 = 首次消行
-  let countdown = 0;           // 开局倒数剩余（ms），<=0 表示可以操作
+  let countdown = -421;        // 开局倒数剩余（ms），<=0 表示可以操作
   let countdownEnd = 0;        // 倒数结束的壁钟时间戳（不受掉帧影响）
   let lastCount = 0;
   const labels = [];           // 飘字
   const particles = [];        // 消除粒子
   const rings = [];            // 爆炸冲击波环
+  const sweeps = [];           // 棋盘已结算，依次重放被棒头击中的格子。
+  let sweepAfterglow = null;   // 最后一段棍尾和碎片可以在下一块可操作时继续播放。
 
   const shake = { amp: 0, t: 0, life: 1 };
   let hitStop = 0;   // 顿帧（ms）
@@ -78,14 +85,167 @@
   const ovSecond = document.getElementById('ov-second');
 
   const { draw, drawMini, layout } = JellyRender.create(
-    () => ({ board, piece, clearing, over, shake, punch, particles, rings, labels, flash, countdown }),
+    () => ({ board, piece, dryLocks, clearing, over, shake, punch, particles, rings, sweeps, sweepAfterglow,
+      labels, flash, countdown: resumeRemaining || countdown }),
     () => ({ queue, holdSpec, canHold })
   );
+
+  function captureSession() {
+    if (!started || over) return null;
+    const data = {
+      schema: 1, game: 'jelly', board, piece, holdSpec, canHold, bag, queue, randomState,
+      streakAttempt: streak.attempt, dryLocks, score, level, lines, levelDrop, combo, dropAcc, lockAcc, lockResets,
+      clearing: clearing && { rows: clearing.rows, cells: [...clearing.cells], sticky: [...clearing.sticky], t: clearing.t },
+      fallStages, curStage, fillChain, fillQueue, spawnQueued, labels, particles, rings, sweeps, shake,
+      ...(sweepAfterglow && { sweepAfterglow }),
+      hitStop: Math.max(0, hitStop), punch, flash, paused, countdown: Math.max(-421, countdown)
+    };
+    // Drop transient undefined properties and detach every mutable cell from the live board.
+    return JSON.parse(JSON.stringify(data));
+  }
+
+  function validSession(s) {
+    const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const num = (value, low, high) => Number.isFinite(value) && value >= low && value <= high;
+    const int = (value, low, high = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && num(value, low, high);
+    const bool = v => typeof v === 'boolean';
+    const str = (v, limit) => typeof v === 'string' && v.length > 0 && v.length <= limit;
+    const list = (v, max, valid) => Array.isArray(v) && v.length <= max && v.every(valid);
+    const kind = v => typeof v === 'string' && Object.hasOwn(PW_STYLE, v);
+    const type = v => typeof v === 'string' && Object.hasOwn(JellyRules.PIECES, v);
+    const row = y => int(y, 0, ROWS - 1);
+    const column = x => int(x, 0, COLS - 1);
+    const cell = c => c === null || (object(c) && str(c.c, 32) && num(c.oy, -ROWS * 2, ROWS * 2) && num(c.ov, -1000, 1000) &&
+      (c.pw == null || kind(c.pw)) && (c.targetOy == null || num(c.targetOy, -ROWS * 2, ROWS * 2)) &&
+      (c.born == null || num(c.born, 0, 1)) && ['fall','parked','fillPending'].every(k => c[k] === undefined || bool(c[k])));
+    function spec(p) {
+      if (!object(p) || !type(p.type)) return false;
+      const pw = p.pw;
+      if (pw === null) return true;
+      const inShape = pos => object(pos) && int(pos.sy, 0, 3) && int(pos.sx, 0, 3) &&
+        JellyRules.PIECES[p.type][0][pos.sy]?.[pos.sx] === 1;
+      if (!inShape(pw)) return false;
+      if (isPairPowerup(pw.kind)) return inShape(pw.other) && Math.abs(pw.sy - pw.other.sy) + Math.abs(pw.sx - pw.other.sx) === 1;
+      return kind(pw.kind) && !isRegalia(pw.kind);
+    }
+    const stage = group => list(group, 4, p => object(p) && column(p.x) && int(p.y, -1, ROWS - 1) && str(p.c, 32) &&
+      num(p.startOy, -ROWS, 0) && num(p.endOy, p.startOy, 0)) && group.length > 0;
+    const target = f => object(f) && column(f.x) && int(f.row, 0, ROWS);
+    if (!object(s) || s.schema !== 1 || s.game !== 'jelly' || !Array.isArray(s.board) || s.board.length !== ROWS ||
+        !s.board.every(r => Array.isArray(r) && r.length === COLS && r.every(cell)) ||
+        !list(s.bag, 12, type) || s.bag.length < 6 || !list(s.queue, PREVIEW_COUNT, spec) || s.queue.length !== PREVIEW_COUNT ||
+        !(s.holdSpec === null || spec(s.holdSpec)) || !bool(s.canHold) || !int(s.randomState, 0, 0xffffffff) ||
+        !int(s.streakAttempt, 1) || (s.dryLocks !== undefined && !int(s.dryLocks, 0, REPLACE_AFTER)) ||
+        !int(s.score, 0) || !int(s.level, 1) || !int(s.lines, 0) ||
+        !int(s.levelDrop, 0) || !int(s.combo, -1) || !num(s.dropAcc, 0, 810) || !num(s.lockAcc, 0, LOCK_DELAY + 50) ||
+        !int(s.lockResets, 0, MAX_LOCK_RESETS) || !bool(s.spawnQueued) || !bool(s.paused) || !num(s.countdown, -421, 3000) ||
+        !list(s.fallStages, ROWS, stage) || !(s.curStage === null || stage(s.curStage)) ||
+        !list(s.fillQueue, ROWS * COLS, target) || (s.fallStages.length > 0 && s.curStage === null)) return false;
+    const pairs = new Map();
+    for (const r of s.board) for (const c of r) {
+      if (!c) continue;
+      if (!isRegalia(c.pw)) {
+        if (c.pair != null || c.primed != null) return false;
+        continue;
+      }
+      if (!int(c.pair, 1, COLS * ROWS) || (c.primed !== undefined && !bool(c.primed))) return false;
+      if (!pairs.has(c.pair)) pairs.set(c.pair, []);
+      pairs.get(c.pair).push(c);
+    }
+    for (const halves of pairs.values()) {
+      if (halves.length === 1 && halves[0].primed) continue;
+      if (halves.length !== 2 || halves[0].pw === halves[1].pw || halves.some(c => c.primed) ||
+          PW_STYLE[halves[0].pw].pairKind !== PW_STYLE[halves[1].pw].pairKind) return false;
+    }
+    function validSweep(effect, from, to) {
+      if (!object(effect) || !num(effect.t, from, to)) return false;
+      const vertical = effect.kind === 'bajie';
+      const right = effect.rightColumn === undefined ? COLS - 1 : effect.rightColumn;
+      if (vertical) {
+        if (!column(right) || (effect.direction !== 'up' && effect.direction !== 'down')) return false;
+      } else if (effect.kind === 'sweep') {
+        if (effect.direction !== 'rtl' && effect.direction !== 'ltr') return false;
+      } else if (effect.kind !== undefined || effect.direction !== undefined) return false;
+      return list(effect.cells, vertical ? 2 * ROWS : JellyRules.SWEEP_MAX_CELLS, c =>
+        object(c) && column(c.x) && row(c.y) && (!vertical || (c.x >= right - 1 && c.x <= right)) &&
+        str(c.c, 32) && (c.pw == null || kind(c.pw))) &&
+        new Set(effect.cells.map(c => c.y * COLS + c.x)).size === effect.cells.length;
+    }
+    if (s.sweeps !== undefined && !list(s.sweeps, COLS * ROWS, effect => validSweep(effect, 0, JellyRules.SWEEP_TIME))) return false;
+    if (s.sweepAfterglow != null && (s.sweepAfterglow.kind === 'bajie' ||
+        !validSweep(s.sweepAfterglow, JellyRules.SWEEP_TIME, JellySweep.endTime))) return false;
+    if (s.piece !== null) {
+      const p = s.piece;
+      if (!spec(p) || !int(p.rot, 0, 3) || !int(p.x, -3, COLS - 1) || !int(p.y, -ROWS, ROWS - 1) ||
+          collides(s.board, p, 0, 0) || s.clearing !== null || s.spawnQueued || s.curStage !== null ||
+          s.fillChain !== null || s.fillQueue.length > 0 || s.sweeps?.length) return false;
+    } else if (s.clearing === null && !s.spawnQueued) return false;
+    if (s.clearing !== null) {
+      const c = s.clearing;
+      if (!object(c) || !list(c.rows, ROWS, row) || !c.rows.length || new Set(c.rows).size !== c.rows.length ||
+          !num(c.t, 0, CLEAR_TIME) || !c.rows.every(y => s.board[y].every(Boolean)) ||
+          !list(c.cells, COLS * ROWS, k => int(k, 0, ROWS * COLS - 1) && c.rows.includes(Math.floor(k / COLS))) ||
+          c.cells.length !== c.rows.length * COLS || new Set(c.cells).size !== c.cells.length ||
+          !Array.isArray(c.sticky) || c.sticky.length !== 0) return false;
+    }
+    if (s.fillChain !== null) {
+      const f = s.fillChain;
+      if (!target(f) || !int(f.ex, -1, COLS - 1) || !['drop', 'settle', 'clear'].includes(f.phase) ||
+          !num(f.t, -50, FILL_CLEAR_TIME)) return false;
+      if (f.phase !== 'drop') {
+        const pending = s.board[f.row]?.[f.ex];
+        if (!pending?.fillPending || pending.pw !== 'fill' ||
+            (f.phase === 'clear' && (pending.born > 0 || !s.board[f.row].every(Boolean)))) return false;
+      }
+    }
+    const fx = (o, fields) => object(o) && fields.every(k => num(o[k], -1e6, 1e6)) && num(o.life, 1, 60000);
+    return list(s.labels, 2048, l => fx(l, ['t','size','row','delay']) && str(l.text, 256) && typeof l.sub === 'string' &&
+        l.sub.length <= 256 && str(l.color, 32)) &&
+      list(s.particles, 8192, p => fx(p, ['x','y','vx','vy','size','t']) && str(p.c, 32)) &&
+      list(s.rings, 2048, r => fx(r, ['x','y','t']) && str(r.c, 32)) &&
+      object(s.shake) && num(s.shake.amp, 0, 1000) && num(s.shake.t, 0, 60000) && num(s.shake.life, 1, 60000) &&
+      num(s.hitStop, 0, 60000) && num(s.punch, 0, 1000) && num(s.flash, 0, 10);
+  }
+
+  function restoreSession(snapshot) {
+    if (!validSession(snapshot)) throw new Error('《苏联解体》的对局存档无效');
+    const s = structuredClone(snapshot);
+    ({ board, piece, holdSpec, canHold, bag, queue, randomState, score, lines, levelDrop, combo, dropAcc, lockAcc,
+      lockResets, fallStages, curStage, fillChain, spawnQueued, hitStop, punch, flash, countdown } = s);
+    recalcLevel(false);
+    streak.attempt = s.streakAttempt;
+    dryLocks = s.dryLocks ?? 0;
+    if (piece) ensureReplacementPowerup();
+    clearing = s.clearing && { ...s.clearing, cells: new Set(s.clearing.cells), sticky: new Set(s.clearing.sticky) };
+    fillQueue.splice(0, fillQueue.length, ...s.fillQueue);
+    const savedLabels = s.labels.filter(l => l.sub !== '击碎 0 格' || !l.text.startsWith('九齿钉耙'));
+    labels.splice(0, labels.length, ...savedLabels);
+    particles.splice(0, particles.length, ...s.particles);
+    rings.splice(0, rings.length, ...s.rings);
+    // 0.9.0 可能已经把零命中的耙影存进队列。旧局只续播实际命中，不再重新消格。
+    const savedSweeps = (s.sweeps ?? []).filter(effect => effect.kind !== 'bajie' || effect.cells.length > 0);
+    sweeps.splice(0, sweeps.length, ...savedSweeps);
+    sweepAfterglow = s.sweepAfterglow ?? null;
+    Object.assign(shake, s.shake);
+    releaseKeys();
+    started = true; paused = false; over = false;
+    resumeRemaining = 3000; countdownEnd = 0; lastCount = 0;
+    shownScore = -1; lastTs = performance.now();
+    hideOverlay(); publishScore(); drawMini(); draw();
+  }
+
+  // 独立的可保存随机序列让尚未生成的下一袋方块和道具也能接着原局抽取。
+  function gameRandom() {
+    randomState = (randomState + 0x6d2b79f5) >>> 0;
+    let n = Math.imul(randomState ^ (randomState >>> 15), 1 | randomState);
+    n ^= n + Math.imul(n ^ (n >>> 7), 61 | n);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  }
 
   function refill() {
     const types = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
     for (let i = types.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(gameRandom() * (i + 1));
       [types[i], types[j]] = [types[j], types[i]];
     }
     bag.push(...types);
@@ -98,7 +258,13 @@
 
   function nextSpec() {
     const type = nextType();
-    return { type, pw: JellyRules.rollPowerup(type, board, level, streak) };
+    return { type, pw: JellyRules.rollPowerup(type, board, level, streak, gameRandom) };
+  }
+
+  function ensureReplacementPowerup() {
+    if (!piece.pw && replacementDue(board, dryLocks)) {
+      piece.pw = forcedPowerup(piece.type, board, level, gameRandom);
+    }
   }
 
   // spec = { type, pw }；兼容直接传 type 字符串
@@ -107,6 +273,7 @@
     while (queue.length < PREVIEW_COUNT) queue.push(nextSpec());
     const t = s.type;
     piece = { type: t, rot: 0, x: t === 'O' ? 5 : 4, y: t === 'I' ? -1 : 0, pw: s.pw ? { ...s.pw } : null };
+    ensureReplacementPowerup();
     dropAcc = 0;
     lockAcc = 0;
     lockResets = 0;
@@ -122,6 +289,7 @@
     if (collide(piece, dx, 0)) return false;
     piece.x += dx;
     if (grounded()) resetLock();
+    window.GameSession?.changed();
     return true;
   }
 
@@ -130,7 +298,8 @@
     piece.y += 1;
     score += 1;
     dropAcc = 0;
-    updateHud();
+    publishScore();
+    window.GameSession?.changed();
     return true;
   }
 
@@ -153,6 +322,7 @@
         piece.rot = to;
         if (grounded()) resetLock();
         sfx.rotate();
+        window.GameSession?.changed();
         return true;
       }
     }
@@ -184,6 +354,7 @@
     canHold = false;
     sfx.hold();
     drawMini();
+    if (!over) window.GameSession?.changed(true);
   }
 
   // 1 级 760ms/行，之后每级约 -20%，10 级约 100ms，15 级封顶 50ms
@@ -315,6 +486,7 @@
       if (cell && cell.fall) { allLanded = false; break; }
     }
     if (!allLanded) return;
+    window.GameSession?.changed(true);
 
     // 只对本级里真实存在的格子给落地反馈（被消行带走的格子行号为 -1，不算落地）
     const alive = (s) => s.y >= 0 && board[s.y] && board[s.y][s.x];
@@ -340,6 +512,7 @@
   // 演出是否占用棋盘：断裂级联、消行闪烁、补充/增行过渡动画都算。
   // 占用期间不生成下一块，避免"上一个还在演、下一个已经掉下来"。
   function animBusy() {
+    if (sweeps.length) return true;
     if (curStage || fallStages.length) return true;
     if (clearing) return true;
     if (fillChain || fillQueue.length) return true;
@@ -363,11 +536,13 @@
     if (!spawnQueued || animBusy() || over) return;
     spawnQueued = false;
     spawn();
+    if (!over) window.GameSession?.changed(true);
   }
 
   // 硬降加速：演出期间按硬降，快进当前断裂级立即落地（一次按键推进一级），
   // 若无断裂级但有补充过渡动画则直接完成它。
   function fastForwardAnim() {
+    if (sweeps.length) { finishSweep(); return; }
     if (curStage) {
       const real = curStage.filter((s) => s.y >= 0 && board[s.y] && board[s.y][s.x]);
       // 直接把当前级所有格子推到本阶段落点
@@ -400,7 +575,7 @@
     let sped = false;
     if (fillChain || fillQueue.length) {
       let guard = 0;
-      while ((fillChain || fillQueue.length) && guard++ < ROWS * 4) {
+      while (!sweeps.length && (fillChain || fillQueue.length) && guard++ < ROWS * 4) {
         // 把当前格 born 动画立刻完成，让 settle 能进入下一步
         for (let y = 0; y < ROWS; y++) {
           for (let x = 0; x < COLS; x++) {
@@ -474,16 +649,31 @@
   }
 
   function lockPiece(hard = false) {
-    const raw = landingCells(board, piece);
+    const raw = landingCells(board, piece, dryLocks);
     if (!raw.length) return gameOver();
+    // 先从旧棋盘选替换对象，再写入新格；落地即引爆或被消除的道具也算一次落盘。
+    if (raw.some(cell => cell.pw)) {
+      if (replacementDue(board, dryLocks)) replaceLowestPowerup(board);
+      dryLocks = 0;
+    } else {
+      dryLocks = Math.min(REPLACE_AFTER, dryLocks + 1);
+    }
     // 落盘后立刻撤掉当前方块：演出期间棋盘上方保持空，直到闸门放行下一块
     piece = null;
+    window.GameSession?.changed(true);
 
     // 先让果冻淌进空隙，再按落地位置落定。
     raw.forEach((cell) => {
       board[cell.y][cell.x] = { c: cell.c, oy: 0, ov: 0, pw: cell.pw };
     });
     const res = settleStructure(raw, board);
+    if (raw.some(c => isRegalia(c.pw))) {
+      // 只在真实落盘后绑定编号。断裂、预测、队列和暂存都不需要改变物理规则。
+      const used = new Set(board.flat().filter(c => c?.pair).map(c => c.pair));
+      let pair = 1;
+      while (used.has(pair)) pair++;
+      for (const c of res.cells) if (isRegalia(c.pw)) board[c.y][c.x].pair = pair;
+    }
     const breaks = res.breaks;
     const cells = res.cells.map((c) => ({ x: c.x, y: c.y, color: c.c }));
     // 所有格子先归位静止，再按断裂级联逐级启动下落动画
@@ -522,8 +712,7 @@
       for (let y = 0; y < ROWS; y++) if (board[y].every((c) => c)) fullAfter.push(y);
       if (fullAfter.length) clearing = buildClearing(fullAfter);
       else { combo = -1; requestSpawn(); }
-      updateHud();
-      send('score', { score, level, lines });
+      publishScore();
       return;
     }
 
@@ -581,15 +770,30 @@
       combo = -1; // 没消行，连击中断
       requestSpawn();
     }
-    updateHud();
-    send('score', { score, level, lines });
+    publishScore();
   }
 
-  // 消行会让格子换行：同步修正断裂动画队列里记录的行号（被消掉的格子记为 -1，推进时自动跳过）
-  function remapFall(map) {
-    const fix = (st) => st.forEach((s) => { s.y = map[s.y]; });
-    if (curStage) fix(curStage);
-    fallStages.forEach(fix);
+  // map 只描述变动前的行。断裂动画跟随格子，填充跟随目标行或其下方最近的幸存行。
+  function remapBoardRows(map) {
+    const moveStage = stage => stage.forEach(cell => { cell.y = map[cell.y] ?? -1; });
+    if (curStage) moveStage(curStage);
+    fallStages.forEach(moveStage);
+
+    function moveFill(target) {
+      let y = target.row;
+      if (y < 0 || y >= ROWS) return;
+      if (map[y] < 0 && target === fillChain && target.phase !== 'drop') {
+        // 正在播放的那一格也已消失，不能在接替它的行上执行旧的落位或消行。
+        target.x = target.ex;
+        target.ex = -1;
+        target.t = 0;
+        target.phase = 'drop';
+      }
+      while (y < ROWS && map[y] < 0) y++;
+      target.row = y < ROWS ? map[y] : ROWS;
+    }
+    if (fillChain) moveFill(fillChain);
+    fillQueue.forEach(moveFill);
   }
 
   // 删除指定行（行号数组）：上方整体下移、顶部补空行。不逐列压实、不连锁。
@@ -608,7 +812,7 @@
     for (let i = 0; i < shift; i++) kept.push(Array(COLS).fill(null));
     for (let y = 0; y < ROWS; y++) if (!rowSet.has(y)) kept.push(board[y]);
     for (let y = 0; y < ROWS; y++) board[y] = kept[y];
-    remapFall(map);
+    remapBoardRows(map);
     return map;
   }
 
@@ -621,6 +825,12 @@
     level = lv;
   }
 
+  // 这一批按消除前的等级计分；后续道具和下一批连消使用更新后的等级。
+  function creditLines(count, gain) {
+    score += gain;
+    lines += count;
+    recalcLevel(true);
+  }
 
   // 爆炸粒子 + 冲击波：从中心向四面八方喷射，多色带拖尾
   function spawnExplosion(cx, cy, extraColors) {
@@ -664,7 +874,7 @@
         cols.add(cell.x);
         if (cell.c) colors.push(cell.c);
         // 被波及的其它道具也要生效（bomb 由全盘扫描统一引爆；fill 补格位置已被炸乱，不触发）
-        if (cell.pw && cell.pw !== 'bomb' && cell.pw !== 'fill') pws.push({ kind: cell.pw, x: cell.x, y: cell.y });
+        if (cell.pw && cell.pw !== 'bomb' && cell.pw !== 'fill') pws.push(powerupHit(cell, cell.x, cell.y));
         b[cell.y][cell.x] = null;
       });
       spawnExplosion(bm.x, bm.y, colors.slice(0, 6));
@@ -703,6 +913,7 @@
   // 启动一条补充链：入队，由 update 里的 stepFillChain 逐格播放。
   // 分步是为了让玩家看清过程——补一格→等落位→（补满则停顿→消除）→再补下一格。
   function applyFillChain(fillX, targetRow) {
+    if (targetRow < 0 || targetRow >= ROWS) return;
     fillQueue.push({ x: fillX, row: targetRow });
   }
 
@@ -731,6 +942,7 @@
       spawnFillSpark(ex, fc.row);
       sfx.power(0);
       fc.phase = 'settle'; // 等落位动画播完再判定，避免瞬消
+      window.GameSession?.changed(true);
       return;
     }
 
@@ -738,6 +950,7 @@
       const cell = (fc.row >= 0 && fc.row < ROWS) ? board[fc.row][fc.ex] : null;
       if (cell && cell.born > 0) return; // 落位动画还没结束，继续等
       if (!cell) { nextFillChain(); return; }
+      window.GameSession?.changed(true);
       if (board[fc.row].every((c) => c)) {
         // 补满：先停顿一下让玩家看清补满状态，再消除
         fc.phase = 'clear';
@@ -754,6 +967,7 @@
     if (fc.phase === 'clear') {
       fc.t -= dt;
       if (fc.t > 0) return;
+      window.GameSession?.changed(true);
       // 停顿结束，执行整行消除
       const row = fc.row;
       const samples = [];
@@ -764,25 +978,25 @@
         samples.push({ x: cx, y: row, c: cell.c });
         // 与 resolveClear 一致：被消格上的道具必须收集，不能随格子一起被丢掉。
         // fillPending 是本补充链自己补出的格子，它的 fill 只是动作本身，不能再触发一次补充
-        if (cell.pw && !cell.fillPending) pws.push({ kind: cell.pw, x: cx, y: row });
+        if (cell.pw && !cell.fillPending) pws.push(powerupHit(cell, cx, row));
         board[row][cx] = null;
       }
+      // 先在原棋盘上选定当前链及新分支的下一行，再让每次棋盘变动统一更新目标。
+      fc.x = fc.ex;
+      fc.row = row + 1;
+      fc.phase = 'drop';
+      pws.forEach(p => { if (p.kind === 'fill') applyFillChain(p.x, fc.row); });
+
       spawnParticles(samples);
       removeRows([row]);
-      lines += 1;
-      const gain = (SCORES[1] || 100) * level;
-      score += gain;
+      const gain = SCORES[1] * level;
+      creditLines(1, gain);
       pushLabel({ text: '补充连锁!', sub: '+' + gain, color: FILL_COLOR, size: 1.1, row });
       sfx.clear(1, 0);
       flash = Math.max(flash, 0.4);
 
-      // 被这行消掉的道具同样生效：fill 重新入队一条补充链，其余走统一触发流程
-      pws.forEach((p) => { if (p.kind === 'fill') applyFillChain(p.x, row + 1); });
-      applyPowerups(pws.filter((p) => p.kind !== 'fill'));
-
-      fc.x = fc.ex;
-      fc.row = row + 1; // 往下继续补；越界时 drop 阶段自然结束链
-      fc.phase = 'drop';
+      applyPowerups(pws);
+      publishScore();
     }
   }
 
@@ -796,23 +1010,20 @@
     for (let i = 0; i < count; i++) {
       for (let x = 0; x < COLS; x++) {
         const c = board[0][x];
+        if (c?.pair) retirePair(board, c.pair); // 被挤出场或替换均不算消除。
         if (c) samples.push({ x, y: 0, c: c.c });
       }
       for (let y = 0; y < ROWS - 1; y++) board[y] = board[y + 1];
-      // 整盘上移一行 → 同步修正断裂动画队列里记录的行号（顶部被挤出的记为 -1，推进时自动跳过）。
-      // 与 removeRows 的 remapFall 同理：不做这步会让正在下坠的格子停在旧行号、卡在半空。
-      const fix = (st) => st.forEach((s) => { s.y = s.y <= 0 ? -1 : s.y - 1; });
-      if (curStage) fix(curStage);
-      fallStages.forEach(fix);
       const row = Array(COLS).fill(null);
       const start = i % 2;
       for (let x = start; x < COLS; x += 2) {
-        const c = COLORS[colorKeys[Math.floor(Math.random() * colorKeys.length)]];
+        const c = COLORS[colorKeys[Math.floor(gameRandom() * colorKeys.length)]];
         row[x] = { c, oy: -1.2, ov: 0, pw: null };
         samples.push({ x, y: ROWS - 1, c });
       }
       board[ROWS - 1] = row;
     }
+    remapBoardRows(Array.from({ length: ROWS }, (_, y) => y < count ? -1 : y - count));
     spawnParticles(samples);
     sfx.power(count);
     flash = Math.max(flash, 0.3);
@@ -820,8 +1031,72 @@
     shake.t = shake.life = Math.max(shake.t, 130);
   }
 
-  // 一次满行消除、一次爆炸或补充链中的一次消行，各自传入一批道具。
+  function powerupHit(cell, x, y) {
+    return { kind: cell.pw, x, y, pair: cell.pair, primed: cell.primed };
+  }
+
+  function completedPairs(list) {
+    const hits = new Map();
+    const completed = [];
+    for (const hit of list) {
+      if (!isRegalia(hit.kind)) continue;
+      if (hit.primed || hits.has(hit.pair)) {
+        completed.push(PW_STYLE[hit.kind].pairKind);
+        hits.delete(hit.pair);
+      } else hits.set(hit.pair, hit);
+    }
+    if (hits.size) for (const row of board) for (const c of row) {
+      if (c && hits.has(c.pair)) {
+        c.primed = true;
+        const hit = hits.get(c.pair);
+        const remaining = { crown: '再消金冠出棒', armor: '再消金甲出棒', rake: '再消钉耙出招', helm: '再消钢盔出招' };
+        pushLabel({ text: PW_STYLE[c.pw].pairKind === 'bajie' ? '天蓬 1/2' : '披挂 1/2', sub: remaining[c.pw],
+          color: '#ffda70', size: 0.9, row: Math.max(2, hit.y - 2) });
+      }
+    }
+    return completed;
+  }
+
+  function announceSweep() {
+    const { cells, kind, direction } = sweeps[0];
+    const title = kind === 'bajie' ? (direction === 'up' ? '九齿钉耙 · 上撩' : '九齿钉耙 · 下劈') : '横扫千军';
+    pushLabel({ text: title, sub: '击碎 ' + cells.length + ' 格', color: '#ffda70',
+      size: 1.2, row: Math.max(2, (cells[0]?.y ?? 8) - 5.75) });
+    sfx.sweep();
+  }
+
+  function finishSweep() {
+    sweeps.shift();
+    if (sweeps.length) announceSweep();
+    window.GameSession?.changed(true);
+  }
+
+  function sweepBoard(kind) {
+    const cells = [], hits = [];
+    const vertical = kind === 'bajie';
+    const roll = gameRandom();
+    const firstDirection = roll < 0.5;
+    const direction = vertical ? (firstDirection ? 'up' : 'down') : (firstDirection ? 'rtl' : 'ltr');
+    // 上下半区决定方向，半区内的位置决定并列时的选列。每次挥击只推进一次随机序列。
+    const rightColumn = vertical ? chooseRakeRightColumn(board, (roll * 2) % 1) : undefined;
+    const targets = vertical ? rakeTargets(board, rightColumn) : sweepTargets(board, direction);
+    if (vertical && !targets.length) return;
+    for (const { x, y } of targets) {
+      const cell = board[y][x];
+      cells.push({ x, y, c: cell.c, pw: cell.pw });
+      if (cell.pw && cell.pw !== 'fill' && cell.pw !== 'bomb') hits.push(powerupHit(cell, x, y));
+      board[y][x] = null;
+    }
+    const effect = { kind, direction, t: 0, cells };
+    if (vertical) effect.rightColumn = rightColumn;
+    sweeps.push(effect);
+    if (sweeps.length === 1) announceSweep();
+    if (hits.length) applyPowerups(hits);
+  }
+
+  // 同一批先记录披挂，再结算净增减行，最后在新堆顶出棒。
   function applyPowerups(list) {
+    const swings = completedPairs(list);
     let netRows = 0;
     let rank = 0;
     for (const { kind } of list) {
@@ -844,8 +1119,6 @@
       });
       sfx.power(0);
     }
-    if (netRows === 0) return;
-
     rank += 1;
     if (netRows > 0) {
       applyAddRows(netRows);
@@ -857,9 +1130,10 @@
         row: Math.max(0.6, 7 - rank),
         delay: 150 * rank
       });
-    } else {
+    } else if (netRows < 0) {
       removePowerupRows(-netRows, rank);
     }
+    for (const kind of swings) sweepBoard(kind);
   }
 
   function removePowerupRows(count, rank) {
@@ -877,10 +1151,9 @@
     if (!cleared) return;
 
     removeRows(rows);
-    lines += cleared;
     // 多个道具合计可能超过四行，沿用四行及余下行数各自的消行分值。
     const gain = (Math.floor(cleared / 4) * SCORES[4] + (SCORES[cleared % 4] || 0)) * level;
-    score += gain;
+    creditLines(cleared, gain);
     const strength = Math.min(cleared, 4);
     pushLabel({
       text: '道具：再消 ' + cleared + ' 行' + (cleared < count ? '（可消的行不足）' : ''),
@@ -898,6 +1171,7 @@
   }
 
   function resolveClear() {
+    window.GameSession?.changed(true);
     const rows = clearing.rows.slice();
     const n = rows.length;
     const marked = clearing.cells || new Set();
@@ -911,18 +1185,17 @@
       const cell = board[y][x];
       if (!cell) return;
       samples.push({ x, y, c: cell.c });
-      if (cell.pw) pws.push({ kind: cell.pw, x, y });
+      if (cell.pw) pws.push(powerupHit(cell, x, y));
       board[y][x] = null;
     });
 
-    // 经典消除：满行上方整体下移。整行下移不会凑出新的满行 → 满几行消几行
-    const rowMap = removeRows(rows);
+    pws.forEach(p => { if (p.kind === 'fill') applyFillChain(p.x, p.y + 1); });
+    // 同时消除的行与随后的道具增减行都会更新刚入队的填充目标。
+    removeRows(rows);
 
     combo += 1;
     const base = (SCORES[n] || 0) * level;
     const comboBonus = combo > 0 ? COMBO_BONUS * combo * level : 0;
-    score += base + comboBonus;
-    lines += n;
 
     const centerRow = rows.reduce((a, b) => a + b, 0) / n;
     const names = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'TETRIS!'];
@@ -945,7 +1218,7 @@
       });
     }
 
-    recalcLevel(true);
+    creditLines(n, base + comboBonus);
 
     spawnParticles(samples);
     hitStop = Math.max(hitStop, 46 + n * 13);
@@ -954,31 +1227,18 @@
     shake.t = shake.life = [0, 90, 120, 170, 240][n] || 120;
     sfx.clear(n, combo);
 
-    // 【补充道具】先处理：被消后给下面一行补一格。用消除前的行号经 rowMap 换算到新棋盘。
-    // 必须在 applyPowerups 之前——"-N"道具也会删行，晚做会让 rowMap 换算的行号失效。
-    pws.forEach((p) => {
-      if (p.kind !== 'fill') return;
-      let ty = p.y + 1;
-      while (ty < ROWS && rows.indexOf(ty) >= 0) ty += 1; // 下一行若也被消，继续往下找
-      if (ty >= ROWS) return;
-      const nr = rowMap[ty];
-      if (nr === undefined || nr < 0) return;
-      applyFillChain(p.x, nr);
-    });
-
-    // 其它特殊道具：被消掉后立即生效
     applyPowerups(pws);
 
     // 只消这一次：塌下来即使又凑成满行也不再自动连锁
     clearing = null;
     requestSpawn();
-    updateHud();
-    send('score', { score, level, lines });
+    publishScore();
   }
 
   function gameOver() {
     over = true;
     paused = false;
+    window.GameSession?.ended();
     sfx.over();
     send('gameover', { score, level, lines });
     showOverlay('游戏结束', `得分 ${score}\n消行 ${lines} · 等级 ${level}`, '再来一局', '返回游戏库', () => {
@@ -990,13 +1250,27 @@
   }
 
   function pause(force) {
-    if (over || (!started && !force)) return;
+    if (over || !started) return;
     if (paused && force) return;
     paused = true;
-    showOverlay('已暂停', '按 Esc 继续', '继续', '重新开始', resume, () => {
-      hideOverlay();
-      restart();
-    });
+    releaseKeys();
+    window.GameSession?.changed(true);
+    showOverlay('已暂停', '按 Esc 继续', '继续', '重新开始', resume, () => requestRestart({ fromPauseMenu: true }));
+  }
+
+  function requestRestart(options) {
+    if (window.GameSession) window.GameSession.requestRestart(options);
+    else restart();
+  }
+
+  function freezeSession(reason) {
+    if (reason === 'restart' && !paused && !over) {
+      // R 键弹的是外壳确认框。冻结棋盘但无需展示暂停菜单，取消后接着玩。
+      paused = true;
+      releaseKeys();
+      return resume;
+    }
+    pause(true);
   }
 
   function resume() {
@@ -1004,15 +1278,20 @@
     paused = false;
     hideOverlay();
     lastTs = performance.now();
+    if (countdownEnd) countdownEnd = lastTs + countdown;
+    window.GameSession?.changed(true);
   }
 
   function restart(announce = true) {
+    randomState = Math.floor(Math.random() * 4294967296);
+    resumeRemaining = 0;
+    releaseKeys();
     board = emptyBoard();
     bag = [];
     queue = [];
     holdSpec = null;
     canHold = true;
-    score = 0; level = 1; lines = 0; levelDrop = 0; streak.attempt = 1;
+    score = 0; level = 1; lines = 0; levelDrop = 0; streak.attempt = 1; dryLocks = 0;
     dropAcc = 0; lockAcc = 0; lockResets = 0;
     clearing = null;
     fillChain = null;
@@ -1025,6 +1304,8 @@
     labels.length = 0;
     particles.length = 0;
     rings.length = 0;
+    sweeps.length = 0;
+    sweepAfterglow = null;
     shake.t = 0;
     hitStop = 0; punch = 0; flash = 0; shownScore = -1; fallStages = []; curStage = null;
     countdownEnd = performance.now() + 3000;
@@ -1037,6 +1318,7 @@
     drawMini();
     lastTs = performance.now();
     if (announce) send('score', { score, level, lines });
+    window.GameSession?.changed(true);
   }
 
   /* ---------------- 规则浮层 ---------------- */
@@ -1114,6 +1396,11 @@
     el.classList.add('bump');
   }
 
+  function publishScore() {
+    updateHud();
+    send('score', { score, level, lines });
+  }
+
   function updateHud() {
     const el = document.getElementById('score');
     el.textContent = score.toLocaleString('en-US');
@@ -1128,7 +1415,16 @@
   /* ---------------- 主循环 ---------------- */
   function update(dt) {
     // 倒数与特效在暂停时也要冻结，但暂停前要先把它们推进完
-    if (paused || over) return;
+    if (!started || paused || over) return;
+    if (resumeRemaining > 0) {
+      const previous = Math.ceil(resumeRemaining / 1000);
+      resumeRemaining = Math.max(0, resumeRemaining - dt);
+      if (!resumeRemaining) {
+        countdown = -421;
+        sfx.go();
+      } else if (Math.ceil(resumeRemaining / 1000) !== previous) sfx.tick();
+      return;
+    }
 
     // 顿帧：所有逻辑连同特效一起冻结，制造"命中停顿"
     if (hitStop > 0) {
@@ -1174,7 +1470,22 @@
       if (rings[i].t >= rings[i].life) rings.splice(i, 1);
     }
 
-    // 补充链分步推进：补一格→等落位→（补满则停顿→消除）→补下一格
+    if (sweepAfterglow) {
+      sweepAfterglow.t += dt;
+      if (sweepAfterglow.t >= JellySweep.endTime) sweepAfterglow = null;
+    }
+    if (sweeps.length) {
+      const effect = sweeps[0];
+      const { firstHit } = effect.kind === 'bajie' ? JellyRake.plan(effect) : JellySweep.plan(effect);
+      const before = effect.t;
+      effect.t += dt;
+      if (before < firstHit && effect.t >= firstHit) sfx.sweepHit();
+      if (effect.t >= JellyRules.SWEEP_TIME) {
+        if (effect.kind !== 'bajie') sweepAfterglow = effect;
+        finishSweep();
+      }
+      return;
+    }
     stepFillChain(dt);
 
     // 生成闸门：断裂/消行/补充演出结束后，才放行排队的下一块
@@ -1261,19 +1572,24 @@
     }
     if (rulesPop.contains(document.activeElement)) return;
     if (document.activeElement === btnRules && (k === ' ' || k === 'Enter')) return;
+    if ((k === 'r' || k === 'R') && started && !over && window.GameSession) {
+      e.preventDefault();
+      if (!e.repeat) requestRestart();
+      return;
+    }
 
     if (k === 'Escape' || k === 'p' || k === 'P') {
       e.preventDefault();
       if (over) return;
       if (paused) {
-        if (ovTitle.textContent === '已暂停') resume();
+        if (!overlay.hidden && ovTitle.textContent === '已暂停') resume();
       } else if (started) {
         pause();
       }
       return;
     }
 
-    if (!started || paused || over || clearing || countdown > 0) return;
+    if (!started || paused || over || clearing || countdown > 0 || resumeRemaining > 0) return;
     if (e.repeat) return;
 
     // 演出闸门等待期（无当前方块）：硬降改为快进演出，其余操作忽略
@@ -1341,7 +1657,7 @@
   window.addEventListener('keydown', keyDown);
   window.addEventListener('keyup', keyUp);
   function releaseKeys() {
-    keys.dir = 0; keys.left = keys.right = keys.down = false;
+    Object.assign(keys, { dir: 0, left: false, right: false, down: false, dasAcc: 0, arrAcc: 0, softAcc: 0 });
   }
   window.addEventListener('blur', releaseKeys);
   document.addEventListener('visibilitychange', () => {
@@ -1351,9 +1667,11 @@
 
 
   /* ---------------- 启动 ---------------- */
-  restart(false);
   layout();
   send('ready', { name: '苏联解体' });
-  send('score', { score, level, lines });
+  if (window.GameSession) window.GameSession.start({
+    capture: captureSession, restore: restoreSession, newGame: restart, freeze: freezeSession
+  });
+  else restart();
   requestAnimationFrame(frame);
 })();

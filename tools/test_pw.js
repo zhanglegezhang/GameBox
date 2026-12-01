@@ -1,6 +1,9 @@
 const { loadGame, seededRandom, rules } = require('./jelly-test');
 Math.random = seededRandom(20261130);
-const G = loadGame();
+let lastScoreMessage;
+const G = loadGame(undefined, message => {
+  if (message.type === 'score') lastScoreMessage = message;
+});
 const { PIECES } = G;
 const mk = G.emptyBoard;
 const put = (b, y, x, c, pw) => { b[y][x] = { c, oy: 0, ov: 0, pw }; };
@@ -50,8 +53,8 @@ check('全部形状×旋转 映射落在非零格', bad === 0, `${total - bad}/$
 // T2 生成：位置合法 + 每种道具的出现概率贴近设定值（在等级 6 下测，up = 6/1.5 = 4%）
 console.log('[T2] 道具生成（等级 6）');
 G.level = 6; setRollBoard(10, 0);
-const N = 400000, TOTAL_LV6 = 0.122;
-const TARGET = { up: 0.04, m1: 0.015, m2: 0.008, m3: 0.004, m4: 0.002, bomb: 0.015, fill: 0.015, p1: 0.015, p2: 0.008 };
+const N = 400000, TOTAL_LV6 = 0.223;
+const TARGET = { up: 0.04, m1: 0.015, m2: 0.008, m3: 0.004, m4: 0.002, bomb: 0.015, fill: 0.015, p1: 0.015, p2: 0.008, bajie: 0.10, sweep: 0.001 };
 let withPw = 0, illegal = 0; const kinds = { up: 0, m1: 0, m2: 0, m3: 0, m4: 0, bomb: 0, fill: 0, p1: 0, p2: 0 };
 for (let i = 0; i < N; i++) {
   const type = 'IJLOSTZ'[i % 7];
@@ -62,10 +65,30 @@ for (let i = 0; i < N; i++) {
   if (PIECES[type][0][pw.sy][pw.sx] !== 1) illegal++;
 }
 check('位置都在方块格子上', illegal === 0);
-check('等级6总概率约 12.2%', Math.abs(withPw / N - TOTAL_LV6) < 0.001, (withPw / N * 100).toFixed(3) + '%');
+check('等级6总概率约 22.3%', Math.abs(withPw / N - TOTAL_LV6) < 0.001, (withPw / N * 100).toFixed(3) + '%');
 for (const k of Object.keys(TARGET)) {
   const p = kinds[k] / N, tgt = TARGET[k];
   check(`${k} 概率约 ${tgt * 100}%`, Math.abs(p - tgt) < tgt * 0.12, `${(p * 100).toFixed(3)}%  (${kinds[k]} 次)`);
+}
+
+// 等距抽样覆盖 6 级完整道具池，验证满额替换也按同样权重选种类。
+{
+  const board = mk();
+  for (let x = 0; x < 3; x++) put(board, 23, x, 'Y', 'm1');
+  const picks = { m4: 0, sweep: 0, bajie: 0 };
+  for (let i = 0; i < 2230; i++) {
+    const { kind } = rules.forcedPowerup('T', board, 6, () => (i + 0.5) / 2230);
+    if (Object.hasOwn(picks, kind)) picks[kind]++;
+  }
+  check('满额替换池中横扫千军的权重是 −4 的一半', picks.m4 === 20 && picks.sweep === 10);
+  check('八戒与悟空的替换权重为 100 比 1', picks.bajie === 1000 && picks.sweep === 10);
+  const high = { bajie: 0, sweep: 0 };
+  for (let i=0; i<10000; i++) {
+    const {kind} = rules.forcedPowerup('T',board,150,() => (i+.5)/10000);
+    if (Object.hasOwn(high,kind)) high[kind]++;
+  }
+  check('极高等级仍为八戒和悟空保留各自的基础概率',high.bajie === 1000 && high.sweep === 10);
+  check('高等级递增步长可以覆盖全概率区间',G.pwBaseFor(.98) > .97);
 }
 
 // T2a 减速概率随等级变化：等级 n → n/1.5 %
@@ -101,16 +124,17 @@ console.log('[T2c] 递增概率');
 // T2d 硬保底：连续 29 块没出，第 30 块必出
 console.log('[T2d] 30 块硬保底');
 {
-  const realRandom = Math.random;
-  G.pwFails = 1;
-  Math.random = () => 0.999999; // 正常抽几乎永远不中
+  // 名额用满时递增计数继续积累，第 30 块恢复名额后用极端随机数检验保底。
+  const streak = { attempt: 1 };
+  const capped = mk();
+  for (let x = 0; x < 3; x++) put(capped, 23, x, 'Y', 'm1');
+  const roll = board => rules.rollPowerup('T', board, 1, streak, () => 0.999999);
   const run = [];
-  for (let i = 0; i < 29; i++) run.push(G.rollPowerup('T'));
-  const forced = G.rollPowerup('T');
-  Math.random = realRandom;
+  for (let i = 0; i < 29; i++) run.push(roll(capped));
+  const forced = roll(G.board);
   check('前 29 块都没出', run.every((x) => x === null));
   check('第 30 块必出，且能选出种类', forced !== null && typeof forced.kind === 'string' && PIECES.T[0][forced.sy][forced.sx] === 1, forced && forced.kind);
-  check('保底后计数归 1', G.pwFails === 1);
+  check('保底后计数归 1', streak.attempt === 1);
 }
 
 // T2e 长期：概率不变，且连续不出有上限
@@ -122,7 +146,7 @@ console.log('[T2e] 长期节奏');
   for (let i = 0; i < total; i++) {
     if (G.rollPowerup('T')) { hits++; maxRun = Math.max(maxRun, run); run = 0; } else run++;
   }
-  check('长期概率仍约 12.2%（等级6）', Math.abs(hits / total - TOTAL_LV6) < 0.001, (hits / total * 100).toFixed(3) + '%');
+  check('长期概率约 22.3%（等级6）', Math.abs(hits / total - TOTAL_LV6) < 0.001, (hits / total * 100).toFixed(3) + '%');
   check('连续不出的最长纪录 <= 29 块', maxRun <= 29, '最长 ' + maxRun + ' 块');
 }
 
@@ -690,6 +714,176 @@ for (const [first, second] of [['p1', 'm1'], ['m1', 'p1']]) {
   runFill();
   check('补充链两次补满分别净减一、净增一，各次原始消行照常计分',
     G.lines === 3 && G.score === 300 && !G.fillActive && !G.fillPending && G.board[23].filter(Boolean).length >= 6);
+}
+
+console.log('[T25] 棋盘移动后补充仍跟随原目标行');
+function startFillFixture(row, powerCells, prepareBoard) {
+  G.restart();
+  G.countdown = -500; G.countdownEnd = 0;
+  for (let x = 0; x < 10; x++) put(G.board, row, x, '触发行');
+  for (const [x, kind] of powerCells) G.board[row][x].pw = kind;
+  prepareBoard();
+  G.piece = { type: 'O', rot: 0, x: 10, y: row - 1, pw: null };
+  G.lockPiece();
+  if (G.clearing?.rows.join(',') !== String(row)) throw new Error('补充测试未由落盘触发预期满行 ' + row);
+}
+function settleFillFrames(fast = false) {
+  const seen = new WeakSet();
+  const visits = [];
+  for (let frame = 0; frame < 1200 && (G.clearing || G.fillActive || G.fillPending || G.spawnQueued); frame++) {
+    if (fast && (G.fillActive || G.fillPending)) G.fastForwardAnim();
+    G.update(16);
+    if (!fast) G.board.forEach((row, y) => row.forEach((cell, x) => {
+      if (cell?.fillPending && !seen.has(cell)) { visits.push(x + ',' + y); seen.add(cell); }
+    }));
+  }
+  if (G.clearing || G.fillActive || G.fillPending || G.spawnQueued) throw new Error('补充演出未结束');
+  return visits;
+}
+const whiteCells = () => G.board.flatMap((row, y) => row.flatMap((cell, x) => cell?.c === rules.FILL_COLOR ? [x + ',' + y] : [])).join('|');
+function almostFull(y, missing) {
+  for (let x = 0; x < G.COLS; x++) if (x !== missing) put(G.board, y, x, '差一格');
+}
+function supportBelow(y) {
+  for (; y < G.ROWS; y++) for (const x of [10, 11]) put(G.board, y, x, '支撑');
+}
+
+// 第 16 行的 fill 补满 17。第 17 行道具生效后，原第 18 行仍应被补满。
+for (const [name, kinds, targetY, lines, score] of [
+  ['−4', ['m4'], 22, 7, 1800], ['−4/+1', ['m4', 'p1'], 21, 6, 1000],
+  ['净零', ['m1', 'p1'], 18, 3, 300], ['净增二', ['p2'], 16, 3, 300]
+]) {
+  for (const fast of [false, true]) {
+    startFillFixture(16, [[5, 'fill']], () => {
+      almostFull(17, 5); almostFull(18, 5); supportBelow(19);
+      kinds.forEach((kind, x) => { G.board[17][x].pw = kind; });
+    });
+    const visits = settleFillFrames(fast);
+    const finalWhite = '5,' + (targetY + 1);
+    check(name + (fast ? ' 快进' : ' 正常帧') + ' 继续补原 18 行及其下一行',
+      (fast || visits.join('|') === '5,17|5,' + targetY + '|' + finalWhite) &&
+      whiteCells() === finalWhite && G.lines === lines && G.score === score);
+  }
+}
+{
+  // 两个 fill 来自同一次非相邻的双行消除，各自的下一行不同。
+  G.restart(); G.countdown = -500; G.countdownEnd = 0;
+  almostFull(15, 10); almostFull(17, 10); supportBelow(19);
+  G.board[15][2].pw = 'fill'; G.board[15][7].pw = 'm4'; G.board[17][6].pw = 'fill';
+  G.piece = { type: 'I', rot: 1, x: 8, y: 15, pw: null };
+  G.lockPiece();
+  const double = G.clearing?.rows.join(',') === '15,17';
+  const visits = settleFillFrames();
+  check('多行共同结算 −4 后两个待补目标分别移动', double && visits.join('|') === '2,21|6,22' &&
+    whiteCells() === '2,21|6,22' && G.lines === 6 && G.score === 1800);
+}
+{
+  startFillFixture(16, [[5, 'fill']], () => {
+    almostFull(17, 5); supportBelow(18);
+    G.board[17][0].pw = 'm4'; G.board[17][8].pw = 'fill';
+  });
+  const visits = settleFillFrames();
+  check('连锁中额外触发的 fill 与原链都补移动后的第 22 行',
+    visits.join('|') === '5,17|5,22|8,22' && whiteCells() === '5,22|8,22' && G.lines === 6 && G.score === 1700);
+}
+{
+  startFillFixture(17, [[5, 'fill'], [2, 'm4']], () => {
+    almostFull(18, 5); supportBelow(20); G.board[23][10].pw = 'up';
+    // 原 18、20、21、22 行会被删除；原 19 是最近幸存空行。
+  });
+  settleFillFrames();
+  check('原目标被删除，补下面最近幸存的原空行', whiteCells() === '5,22' && G.lines === 5 && G.score === 1600);
+}
+{
+  startFillFixture(22, [[5, 'fill'], [2, 'm1']], () => almostFull(23, 5));
+  const visits = settleFillFrames();
+  check('原底行随 −1 删除且下方无幸存原行，补充结束', !visits.length && !whiteCells() && G.lines === 2 && G.score === 200);
+}
+{
+  startFillFixture(22, [[5, 'fill']], () => { almostFull(23, 5); G.board[23][1].pw = 'p2'; });
+  const visits = settleFillFrames();
+  check('补满底行触发 +2 后不转入新增的交错行',
+    visits.join('|') === '5,23' && !whiteCells() && G.board.slice(-2).every(row => row.filter(Boolean).length === 6));
+}
+{
+  G.restart(); G.countdown = -500; G.countdownEnd = 0;
+  almostFull(22, 4);
+  for (const x of [0, 4, 5, 6]) put(G.board, 23, x, '支撑');
+  put(G.board, 15, 4, '幸存', 'fill');
+  put(G.board, 20, 4, '波及', 'fill');
+  G.piece = { type: 'O', rot: 0, x: 5, y: 20, pw: { sy: 0, sx: 0, kind: 'bomb' } };
+  G.lockPiece();
+  check('被炸的 fill 不入队，幸存 fill 随列落入满行',
+    !G.fillPending && !G.fillActive && G.clearing?.rows.join(',') === '22' && G.board[22][4]?.c === '幸存' && G.board[22][4]?.pw === 'fill');
+  G.resolveClear();
+  const queued = G.fillPending;
+  settleFillFrames();
+  check('炸后新满行只触发幸存 fill，在新位置下方补一次', queued === 1 && whiteCells() === '3,23');
+}
+
+console.log('[T26] 达到整十行后升级、计分及对局面板与大厅同步');
+function published(score, lines, level) {
+  return G.score === score && G.lines === lines && G.level === level &&
+    G.hudText('score') === score.toLocaleString('en-US') &&
+    Number(G.hudText('lines')) === lines && Number(G.hudText('level')) === level &&
+    lastScoreMessage?.score === score && lastScoreMessage.lines === lines && lastScoreMessage.level === level;
+}
+{
+  // 原始满行从 8 到 9。补充连续补满下面两行，其中第 10 行立刻升级。
+  startFillFixture(20, [[5, 'fill']], () => {
+    G.lines = 8;
+    almostFull(21, 5); almostFull(22, 5); supportBelow(23);
+  });
+  const seen = new Set();
+  for (let frame = 0; frame < 1200 && (G.clearing || G.fillActive || G.fillPending || G.spawnQueued); frame++) {
+    G.update(16);
+    if (G.lines === 8 || seen.has(G.lines)) continue;
+    seen.add(G.lines);
+    if (G.lines === 9) check('原满行按 1 级计分并通知 HUD 和大厅', published(100, 9, 1));
+    if (G.lines === 10) check('首次补满即升 2 级，本帧 HUD、速度和大厅同步',
+      published(200, 10, 2) && G.hudText('speed') === '608ms/格');
+    if (G.lines === 11) check('第二次补满按新等级计 200 分并同步', published(400, 11, 2));
+  }
+  check('自然演出依次经过 9、10、11 行并生成下一块', [...seen].join(',') === '9,10,11' && !!G.piece);
+}
+for (const kinds of [['m2', 'up', 'p1'], ['p1', 'up', 'm2']]) {
+  startFillFixture(22, kinds.map((kind, x) => [x, kind]), () => {
+    G.lines = 18; G.level = 2; supportBelow(23);
+  });
+  G.resolveClear();
+  // 原行按 LV2 加 200，减速到 LV1，净减的 1 行加 100 后从 19 到 20。
+  check(kinds.join('/') + ' 抵消后跨十行，减速先计，HUD 与大厅最终为 2 级',
+    G.levelDrop === 1 && published(300, 20, 2));
+}
+{
+  startFillFixture(22, [[3, 'p2']], () => { G.lines = 9; supportBelow(23); });
+  G.resolveClear();
+  check('普通消行跨十，新增两排交错方块不增加消行数',
+    published(100, 10, 2) && G.board.slice(-2).every(row => row.filter(Boolean).length === 6));
+}
+{
+  G.restart(); G.lines = 9;
+  put(G.board, 22, 3, '波及', 'm1');
+  put(G.board, 23, 0, '普通可消行');
+  G.piece = { type: 'O', rot: 0, x: 4, y: 22, pw: { sy: 0, sx: 0, kind: 'bomb' } };
+  G.lockPiece();
+  check('仅炸弹触发 −1 即可跨十升级，HUD 和大厅同步',
+    !G.clearing && !G.board.some(row => row.some(Boolean)) && published(100, 10, 2));
+}
+
+console.log('[T27] 软降每得一分即同步到大厅');
+{
+  G.restart();
+  G.countdownEnd = 0; G.countdown = -421;
+  G.piece = { type: 'O', x: 5, y: 20, rot: 0, pw: null };
+  const down = () => G.keyDownHandler({ key: 'ArrowDown', repeat: false, preventDefault() {} });
+  down();
+  check('单击软降一格即同步，两处都显示 1 分', published(1, 0, 1));
+  G.update(30);
+  check('按住软降再下一格，两处都显示 2 分', published(2, 0, 1));
+  const last = lastScoreMessage;
+  down();
+  check('软降受阻时不重复加分或发布新成绩', published(2, 0, 1) && lastScoreMessage === last);
 }
 
 console.log(`\n结果：通过 ${pass}，失败 ${fail}`);

@@ -2,7 +2,10 @@
 const JellyRender = (() => {
   'use strict';
 
-  const { COLS, ROWS, PREVIEW_COUNT, COLORS, PIECES, CLEAR_TIME, FILL_COLOR, PW_STYLE, pwPos, ghostCells } = JellyRules;
+  const { COLS, ROWS, PREVIEW_COUNT, COLORS, PIECES, CLEAR_TIME, FILL_COLOR, PW_STYLE,
+    isRegalia, isPairPowerup, powerupMarks, pieceCells, ghostCells } = JellyRules;
+  const bajieIcons = document.querySelector('.bajie-icons') || new Image();
+  if (!bajieIcons.getAttribute('src')) bajieIcons.src = new URL('bajie-icons.png', document.currentScript.src).href;
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -66,8 +69,79 @@ const JellyRender = (() => {
     ctx.fillRect(cx - size * 0.045, cy - g, size * 0.09, g * 2);
   }
 
+  // 在同一套 24×24 坐标中绘制实体、预览和静态幽灵，保留冠翎与肩甲的剪影。
+  function regalia(ctx, px, py, size, kind, ghost = false) {
+    ctx.save();
+    if (PW_STYLE[kind].pairKind === 'bajie') {
+      const side = bajieIcons.naturalHeight;
+      if (side) {
+        if (ghost) ctx.globalAlpha *= 0.55;
+        ctx.drawImage(bajieIcons, kind === 'rake' ? 0 : side, 0, side, side, px, py, size, size);
+      }
+      ctx.restore();
+      return;
+    }
+    if (!ghost) {
+      ctx.fillStyle = '#532f38';
+      roundRect(ctx, px + 1.4, py + 1.4, size - 2.8, size - 2.8, size * 0.16);
+      ctx.fill();
+      ctx.strokeStyle = '#c69953'; ctx.lineWidth = Math.max(1, size * 0.045); ctx.stroke();
+    }
+    ctx.translate(px, py);
+    ctx.scale(size / 24, size / 24);
+    const gold = ctx.createLinearGradient(0, 4, 0, 21);
+    gold.addColorStop(0, '#fff3ac'); gold.addColorStop(0.48, '#ffc94e'); gold.addColorStop(1, '#ce7e20');
+    ctx.globalAlpha *= ghost ? 0.64 : 1;
+    ctx.fillStyle = ghost ? '#ffe19a' : gold;
+    ctx.strokeStyle = ghost ? '#ffdb80' : '#562911';
+    ctx.lineWidth = ghost ? 0.6 : 1.2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (kind === 'crown') {
+      ctx.moveTo(10, 14); ctx.bezierCurveTo(9, 5, 5, 2, 2, 4);
+      ctx.quadraticCurveTo(6, 5, 7, 12); ctx.lineTo(9, 16);
+      ctx.moveTo(14, 14); ctx.bezierCurveTo(16, 3, 20, 2, 22, 4);
+      ctx.quadraticCurveTo(18, 6, 17, 12); ctx.lineTo(15, 16);
+      ctx.moveTo(5, 13); ctx.lineTo(9, 15); ctx.lineTo(12, 9); ctx.lineTo(15, 15);
+      ctx.lineTo(19, 13); ctx.lineTo(17, 20); ctx.lineTo(7, 20); ctx.closePath();
+    } else {
+      ctx.moveTo(8, 5); ctx.lineTo(12, 8); ctx.lineTo(16, 5); ctx.lineTo(21, 8);
+      ctx.lineTo(22, 12); ctx.lineTo(17, 13); ctx.lineTo(16, 19); ctx.lineTo(12, 22);
+      ctx.lineTo(8, 19); ctx.lineTo(7, 13); ctx.lineTo(2, 12); ctx.lineTo(3, 8); ctx.closePath();
+    }
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = ghost ? '#fff1be' : '#a52d32';
+    if (kind === 'crown') {
+      ctx.fillRect(7, 17, 10, 1.6);
+      ctx.beginPath(); ctx.arc(12, 15, 1.5, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillRect(8, 16, 8, 1.8);
+      ctx.strokeStyle = ghost ? '#ba963f' : '#784315'; ctx.lineWidth = 1.1;
+      for (const y of [10, 13]) {
+        ctx.beginPath(); ctx.moveTo(8, y); ctx.lineTo(12, y + 2); ctx.lineTo(16, y); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function ghostChain(ctx, cells, cw, ch) {
+    const pair = cells.filter(c => isRegalia(c.pw));
+    if (pair.length !== 2) return;
+    const [a, b] = pair;
+    if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) !== 1) return;
+    ctx.save();
+    ctx.translate((a.x + b.x + 1) * cw / 2, (a.y + b.y + 1) * ch / 2);
+    if (a.x === b.x) ctx.rotate(Math.PI / 2);
+    ctx.globalAlpha = 0.63; ctx.strokeStyle = '#ffdd88'; ctx.lineWidth = Math.max(1, cw * 0.058);
+    for (const offset of [-0.075, 0.075]) {
+      ctx.beginPath(); ctx.ellipse(offset * cw, 0, cw * 0.12, cw * 0.075, -0.23, 0, 2 * Math.PI); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // 幽灵仅画轻底色和静态标记。实体与预览仍使用带动效的 drawPowerup。
   function drawGhostPowerup(ctx, px, py, size, kind) {
+    if (isRegalia(kind)) { regalia(ctx, px, py, size, kind, true); return; }
     const style = PW_STYLE[kind];
     if (!style) return;
     const cx = px + size / 2;
@@ -115,6 +189,7 @@ const JellyRender = (() => {
   // 在方块格子上叠加道具标记：朝外脉动的闪光光晕 + 文字/箭头。
   // repaint 用于补回方块底色——光晕只留在外侧，格子本身的颜色与同一方块的其它格完全一致
   function drawPowerup(ctx, px, py, size, kind, repaint) {
+    if (isRegalia(kind)) { regalia(ctx, px, py, size, kind); return; }
     const st = PW_STYLE[kind];
     if (!st) return;
     const t = performance.now() / 1000;
@@ -282,13 +357,14 @@ const JellyRender = (() => {
     const h = (maxY - minY + 1) * cell;
     const ox = (boxW - w) / 2;
     const oy = offsetY + (boxH - h) / 2;
+    const marks = powerupMarks(type, 0, spec.pw);
 
     ctx.globalAlpha = alpha;
     shape.forEach((row, y) => row.forEach((v, x) => {
       if (!v) return;
       const px = ox + (x - minX) * cell;
       const py = oy + (y - minY) * cell;
-      const pkind = (spec.pw && spec.pw.sy === y && spec.pw.sx === x) ? spec.pw.kind : null;
+      const pkind = marks.find(m => m.y === y && m.x === x)?.kind;
       const blink = pkind ? pwBlink(pkind) : 1;
       ctx.save();
       ctx.globalAlpha *= blink;
@@ -308,6 +384,86 @@ const JellyRender = (() => {
     ctx.fillStyle = 'rgba(255,255,255,0.24)';
     roundRect(ctx, px + cell * 0.16, py + cell * 0.12, cell * 0.68, cell * 0.16, cell * 0.08);
     ctx.fill();
+  }
+
+  // 四块拼片共用折线边界，命中时的裂缝就是下一帧碎片的断口。
+  const core = [-0.09, 0.04];
+  const seams = [
+    [core, [0.09, -0.14], [0.02, -0.44]],
+    [core, [0.21, 0.13], [0.44, -0.04]],
+    [core, [-0.02, 0.25], [-0.17, 0.44]],
+    [core, [-0.25, -0.07], [-0.44, 0.09]]
+  ];
+  const corners = [[0.44,-0.44], [0.44,0.44], [-0.44,0.44], [-0.44,-0.44]];
+  const shards = seams.map(([center, kink, edge], i) => {
+    const next = seams[(i + 1) % seams.length];
+    const points = [center, kink, edge, corners[i], next[2], next[1]];
+    return { points, x: (corners[i][0] + center[0]) / 2, y: (corners[i][1] + center[1]) / 2 };
+  });
+  function trace(ctx, points) {
+    ctx.moveTo(...points[0]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+  }
+
+  function drawSweepCell(ctx, cell, age, cw, ch, slope, horizontal, mirror = false) {
+    const { x, y, c, pw } = cell;
+    const crackTime = 32, flightTime = 300;
+    if (age < crackTime) {
+      block(ctx, x * cw, y * ch, cw, c);
+      if (pw) drawPowerup(ctx, x * cw, y * ch, cw, pw);
+    }
+    if (age < 0 || age >= crackTime + flightTime) return;
+    const seed = (mirror ? COLS - 1 - x : x) * 17 + y * 31;
+    const turn = seed % 4 * Math.PI / 2;
+    ctx.save();
+    ctx.translate((x + 0.5) * cw, (y + 0.5) * ch);
+    ctx.scale(mirror ? -cw : cw, ch);
+    if (age < crackTime) {
+      ctx.rotate(turn);
+      ctx.lineJoin = 'bevel';
+      ctx.beginPath();
+      for (const seam of seams) trace(ctx, seam);
+      ctx.lineWidth = 0.12; ctx.strokeStyle = '#633821'; ctx.stroke();
+      ctx.lineWidth = 0.046; ctx.strokeStyle = '#fff2ae'; ctx.stroke();
+      ctx.fillStyle = '#fff9d5';
+      ctx.fillRect(core[0] - 0.055, core[1] - 0.055, 0.11, 0.11);
+    } else {
+      const p = (age - crackTime) / flightTime;
+      const fade = Math.min(1, (1 - p) * 2.8);
+      // 出棒先把四块碎片一起推出去，随后各自翻转散开，重力接手。
+      const impulse = Math.min(1, p / 0.22);
+      const fall = Math.max(0, (p - 0.16) / 0.84);
+      const carry = 0.86 * impulse * (2 - impulse) + 0.64 * fall;
+      const spread = 0.08 * impulse + 0.92 * fall;
+      const lift = carry * slope - 1.3 * fall + 2.65 * fall * fall;
+      const sin = Math.sin(turn), cos = Math.cos(turn);
+      for (let i = 0; i < shards.length; i++) {
+        const shard = shards[i];
+        const dx = shard.x * cos - shard.y * sin, dy = shard.x * sin + shard.y * cos;
+        const kick = 4.3 + (seed + i * 11) % 7 * 0.3;
+        ctx.save();
+        ctx.translate(dx + horizontal * carry + kick * dx * spread, dy + lift + kick * dy * spread);
+        ctx.rotate(turn + (i % 2 ? 1 : -1) * (1.8 + (seed + i) % 3) * spread);
+        ctx.scale(1 - 0.25 * p, 1 - 0.25 * p);
+        ctx.translate(-shard.x, -shard.y);
+        ctx.globalAlpha = fade;
+        ctx.beginPath(); trace(ctx, shard.points); ctx.closePath();
+        ctx.fillStyle = c; ctx.fill();
+        ctx.lineWidth = 0.049; ctx.strokeStyle = 'rgba(42,22,36,0.85)'; ctx.stroke();
+        ctx.beginPath(); trace(ctx, seams[i]);
+        ctx.lineWidth = 0.036; ctx.strokeStyle = 'rgba(255,240,193,0.95)'; ctx.stroke();
+        ctx.restore();
+      }
+      ctx.globalAlpha = fade * (1 - p);
+      ctx.fillStyle = '#ffe39a';
+      for (let i = 0; i < 3; i++) {
+        const angle = ((seed * 3 + i * 137) % 360) * Math.PI / 180;
+        const dx = horizontal * 1.25 * carry + Math.cos(angle) * (0.14 + 1.95 * spread);
+        const dy = lift + Math.sin(angle) * (0.14 + 1.8 * spread);
+        ctx.fillRect(dx, dy, 0.13 - 0.065 * p, 0.063);
+      }
+    }
+    ctx.restore();
   }
 
   function create(getScene, getPreview) {
@@ -345,7 +501,7 @@ const JellyRender = (() => {
 
     function draw() {
       if (!bctxReady) return;
-      const { board, piece, clearing, over, shake, punch, particles, rings, labels, flash, countdown } = getScene();
+      const { board, piece, dryLocks, clearing, over, shake, punch, particles, rings, sweeps, sweepAfterglow, labels, flash, countdown } = getScene();
       const w = boardCv.width / (Math.min(window.devicePixelRatio || 1, 2));
       const h = boardCv.height / (Math.min(window.devicePixelRatio || 1, 2));
       const cw = w / COLS;
@@ -365,6 +521,10 @@ const JellyRender = (() => {
         }
       }
 
+      if (sweeps?.length) {
+        const effect = sweeps[0];
+        (effect.kind === 'bajie' ? JellyRake : JellySweepEffect).camera(bctx, effect, cw, ch);
+      }
       if (shake.t > 0) {
         const k = shake.t / shake.life;
         bctx.translate(
@@ -419,26 +579,27 @@ const JellyRender = (() => {
         }
       }
 
+      if (sweepAfterglow) JellySweepEffect.draw(bctx, sweepAfterglow, cw, ch, true, drawSweepCell);
       // 幽灵 + 当前方块
       if (piece && !over && !clearing) {
         // 幽灵 = 流淌之后的真实落点（不是直线下落的位置）
         // 先让棋子整体落到底，再算坍塌；否则幽灵会把方块"溶解"成别的形状
-        ghostCells(board, piece).forEach((c) => ghostBlock(bctx, c.x * cw, c.y * ch, cw, COLORS[piece.type], c.pw));
-        const shape = PIECES[piece.type][piece.rot];
-        const [pwy, pwx] = piece.pw ? pwPos(piece.type, piece.rot, piece.pw) : [-1, -1];
-        for (let y = 0; y < shape.length; y++) {
-          for (let x = 0; x < shape[y].length; x++) {
-            if (!shape[y][x]) continue;
-            const bx = piece.x + x;
-            const by = piece.y + y;
-            if (by < 0) continue;
-            const pblink = (y === pwy && x === pwx) ? pwBlink(piece.pw && piece.pw.kind) : 1;
-            bctx.save();
-            bctx.globalAlpha *= pblink;
-            block(bctx, bx * cw, by * ch, cw, COLORS[piece.type]);
-            if (y === pwy && x === pwx) drawPowerup(bctx, bx * cw, by * ch, cw, piece.pw.kind, () => block(bctx, bx * cw, by * ch, cw, COLORS[piece.type]));
-            bctx.restore();
-          }
+        const ghost = ghostCells(board, piece, dryLocks);
+        ghost.forEach(c => ghostBlock(bctx, c.x * cw, c.y * ch, cw, c.c, c.pw));
+        if (isPairPowerup(piece.pw?.kind)) ghostChain(bctx, ghost, cw, ch);
+        for (const { x, y, c, pw } of pieceCells(piece)) {
+          bctx.save();
+          bctx.globalAlpha *= pwBlink(pw);
+          block(bctx, x * cw, y * ch, cw, c);
+          if (pw) drawPowerup(bctx, x * cw, y * ch, cw, pw, () => block(bctx, x * cw, y * ch, cw, c));
+          bctx.restore();
+        }
+      }
+
+      if (sweeps?.length) {
+        for (let i = sweeps.length - 1; i >= 0; i--) {
+          const effect = sweeps[i];
+          (effect.kind === 'bajie' ? JellyRake : JellySweepEffect).draw(bctx, effect, cw, ch, i === 0, drawSweepCell);
         }
       }
 
@@ -542,8 +703,15 @@ const JellyRender = (() => {
       });
     }
 
+    if (!bajieIcons.complete) bajieIcons.addEventListener('load', drawMini, { once: true });
     return { draw, drawMini, layout };
   }
 
+  const keyCanvas = document.querySelector('.regalia-key');
+  if (keyCanvas) {
+    const ctx = keyCanvas.getContext('2d');
+    drawPowerup(ctx, 0, 0, 48, 'crown');
+    drawPowerup(ctx, 52, 0, 48, 'armor');
+  }
   return { create, block, drawPowerup, pwBlink };
 })();

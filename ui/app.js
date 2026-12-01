@@ -200,21 +200,33 @@ function focusGame() {
   if (state.current) $('#frame').focus();
 }
 
-function launch(id) {
-  if (state.current) return;
+async function launch(id) {
+  if (state.current || state.launching || state.leaving) return;
   const game = state.games.find((item) => item.id === id);
   if (!game) return;
   if (!game.available) return toast('游戏文件缺失，请检查游戏目录');
+  state.launching = true;
+  let prepared;
+  try {
+    prepared = await prepareCheckpoint(game);
+  } catch (error) {
+    toast(checkpointError(error));
+  } finally {
+    state.launching = false;
+  }
+  if (!prepared || state.leaving) return;
   const st = record(game);
-  st.plays += 1;
+  if (!prepared.resumed) st.plays += 1;
   st.lastPlayed = Date.now();
   state.store.lastGame = id;
   state.featured = id;
   saveStore();
-  state.current = { game, startTs: Date.now(), score: null };
+  state.current = { game, startTs: Date.now(), score: null, checkpoint: prepared.checkpoint };
   $('#pb-name').textContent = game.name;
   $('#pb-stat').textContent = '00:00';
-  $('#frame').src = game.entryUrl;
+  const url = new URL(game.entryUrl);
+  if (prepared.checkpoint) url.searchParams.set('session', prepared.checkpoint.token);
+  $('#frame').src = url.href;
   $('#frame').title = game.name;
   $('#player').hidden = false;
   $('#main').inert = true;
@@ -239,9 +251,43 @@ function finishSession() {
   return session.game;
 }
 
+async function leavePlayer(closeWindow) {
+  if (state.leaving) return;
+  state.leaving = true;
+  $('#frame').inert = true;
+  try {
+    if (sessionDialog.open) sessionDialog.close('cancel');
+    const checkpoint = state.current?.checkpoint;
+    if (checkpoint) {
+      try {
+        await checkpoint.flush();
+      } catch (error) {
+        if (String(error).includes('CHECKPOINT_CONFLICT')) {
+          if (await sessionChoice('另一个窗口已保存这局', '继续离开会保留另一个窗口的进度。', '离开') !== 'primary') return;
+        } else {
+          toast(String(error).includes('游戏未响应') ? error.message : checkpointError(error));
+          return;
+        }
+      }
+    }
+    const game = finishSession();
+    if (closeWindow) {
+      await pendingWrite;
+      await window.api.win.destroy();
+    } else if (game) {
+      showLibrary(game);
+    }
+  } finally {
+    $('#frame').inert = false;
+    state.leaving = false;
+  }
+}
+
 function exitGame() {
-  const game = finishSession();
-  if (!game) return;
+  return leavePlayer(false);
+}
+
+function showLibrary(game) {
   $('#frame').src = 'about:blank';
   $('#player').hidden = true;
   $('#main').inert = false;
@@ -264,6 +310,9 @@ window.addEventListener('message', (event) => {
   const data = event.data;
   if (!state.current || event.source !== $('#frame').contentWindow || !data || data.source !== 'gamebox') return;
   switch (data.type) {
+    case 'checkpoint':
+      state.current.checkpoint?.receive(event);
+      break;
     case 'ready':
       event.source.postMessage({ source: 'shell', type: 'settings', sound: state.store.settings.sound }, '*');
       break;
@@ -312,7 +361,7 @@ document.addEventListener('mousemove', () => {
 });
 
 function forwardKey(event) {
-  if (!state.current) return;
+  if (!state.current || state.leaving || sessionDialog.open) return;
   if (event.target.closest?.('button') && [' ', 'Enter', 'Tab'].includes(event.key)) return;
   $('#frame').contentWindow?.postMessage({
     source: 'shell', type: 'key', phase: event.type === 'keydown' ? 'down' : 'up',
@@ -334,10 +383,12 @@ document.querySelectorAll('[data-win]').forEach((button) => {
     if (!window.api) return;
     if (button.dataset.win === 'min') return window.api.win.minimize();
     if (button.dataset.win === 'max') return window.api.win.toggleMaximize();
-    finishSession();
-    await pendingWrite;
-    await window.api.win.close();
+    await leavePlayer(true);
   });
+});
+window.api?.win.onCloseRequested(event => {
+  event.preventDefault();
+  leavePlayer(true).catch(() => toast('未能关闭窗口，请重试。'));
 });
 window.api?.onWindowState((s) => {
   const button = $('[data-win="max"]');

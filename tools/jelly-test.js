@@ -3,6 +3,8 @@ const path = require('node:path');
 
 const gameFile = path.resolve(process.argv[2] || path.join(__dirname, '../ui/games/jelly/game.js'));
 const rules = require(path.join(path.dirname(gameFile), 'logic.js'));
+const sweep = require(path.join(path.dirname(gameFile), 'sweep-motion.js'));
+const rake = require(path.join(path.dirname(gameFile), 'rake-sweep.js'));
 
 // Only the test copy exposes internals. All rules and transitions run in the real game closure.
 function instrumentGame(source) {
@@ -32,7 +34,7 @@ function instrumentGame(source) {
     get spawnQueued() { return spawnQueued; }, set spawnQueued(v) { spawnQueued = v; },
     get fillActive() { return fillChain; }, set fillActive(v) { fillChain = v; },
     get fillPending() { return fillQueue.length; }, clearFillQueue() { fillQueue.length = 0; },
-    particles, rings, labels, emptyBoard, spawn, restart, hardDrop, lockPiece, resolveClear,
+    particles, rings, labels, sweeps, emptyBoard, spawn, restart, hardDrop, lockPiece, resolveClear,
     draw, update, applyPowerups, applyAddRows, detonateBombs, applyFillChain, nextFillChain,
     stepFillChain, settleStructure, pieceCells: JellyRules.pieceCells, buildFallStages, advanceFall, updateJelly,
     animBusy, requestSpawn, tryFlushSpawn, fastForwardAnim, keyDownHandler: keyDown,
@@ -42,11 +44,11 @@ function instrumentGame(source) {
   return source.replace(end, '\n' + hook);
 }
 
-function loadGame() {
+function loadGame(session, postMessage) {
   // The canvas and host window are exercised separately by smoke_test.js in a real browser.
   const ignore = () => {};
-  const window = { addEventListener: ignore };
-  window.parent = window;
+  const window = { addEventListener: ignore, GameSession: session };
+  window.parent = postMessage ? { postMessage } : window;
   const elements = new Map();
   const document = {
     addEventListener: ignore,
@@ -62,11 +64,19 @@ function loadGame() {
     fs.readFileSync(path.join(path.dirname(gameFile), 'audio.js'), 'utf8') + '\nreturn JellyAudio;'
   )(window, ignore);
   audio.setEnabled(false);
-  const render = { create: () => ({ draw: ignore, drawMini: ignore, layout: ignore }) };
-  const run = new Function('window', 'document', 'requestAnimationFrame', 'JellyRules', 'JellyAudio', 'JellyRender',
+  let scene, preview;
+  const render = { create(getScene, getPreview) {
+    scene = getScene;
+    preview = getPreview;
+    return { draw: ignore, drawMini: ignore, layout: ignore };
+  } };
+  const run = new Function('window', 'document', 'requestAnimationFrame', 'JellyRules', 'JellyAudio', 'JellyRender', 'JellySweep', 'JellyRake',
     instrumentGame(fs.readFileSync(gameFile, 'utf8'))
   );
-  run(window, document, ignore, rules, audio, render);
+  run(window, document, ignore, rules, audio, render, sweep, rake);
+  window.__G.hudText = id => document.getElementById(id).textContent;
+  window.__G.scene = scene;
+  window.__G.preview = preview;
   return window.__G;
 }
 

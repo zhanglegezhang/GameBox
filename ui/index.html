@@ -82,7 +82,17 @@
     </section>
   </div>
   <div class="toast" id="toast" role="status"></div>
+  <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-title" aria-describedby="session-note">
+    <h2 id="session-title"></h2>
+    <p id="session-note"></p>
+    <form method="dialog">
+      <button value="cancel" class="mini-btn">取消</button>
+      <button value="secondary" class="mini-btn" id="session-secondary"></button>
+      <button value="primary" class="btn-play" id="session-primary" autofocus></button>
+    </form>
+  </dialog>
   <script src="api.js"></script>
+  <script src="checkpoints.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

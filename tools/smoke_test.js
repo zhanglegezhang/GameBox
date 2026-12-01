@@ -23,12 +23,14 @@ function findBrowser() {
 
 const browser = findBrowser();
 const SRC = path.dirname(gameFile);
-const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gamebox-smoke-'));
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gamebox-smoke-'));
+const DIR = path.join(tempRoot, 'jelly');
 process.on('exit', () => {
-  try { fs.rmSync(DIR, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); }
+  try { fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); }
   catch (error) { console.warn('测试目录尚被浏览器占用：', DIR, error.message); }
 });
 fs.cpSync(SRC, DIR, { recursive: true });
+fs.copyFileSync(path.join(__dirname, '../ui/games/session.js'), path.join(tempRoot, 'session.js'));
 fs.writeFileSync(path.join(DIR, 'game.js'), instrumentGame(fs.readFileSync(gameFile, 'utf8')));
 
 // 2) 页面：先装错误捕获，再加载游戏，最后跑测试驱动
@@ -101,6 +103,33 @@ function checkGhostPixels(game, canvas, log) {
     log('九种幽灵图标可由实际像素区分', icons.every((a, i) => icons.slice(i + 1).every(b => !same(a, b))));
     log('断裂后的其他三个幽灵格保持普通样式', otherCellsUnchanged);
 
+    const edge = (col, row) => context.getImageData(Math.round(col * canvas.width / 12) - 1,
+      Math.round((row + 0.5) * canvas.height / 24) - 3, 3, 7).data;
+    const paired = (sx, time, kind = 'sweep') => {
+      now = time;
+      game.piece.pw = { sy: 1, sx, kind, other: { sy: 1, sx: sx + 1 } };
+      game.draw();
+    };
+    render(null, 0);
+    const plainSeam = edge(3, 23);
+    paired(0, 0);
+    const linkedSeam = edge(3, 23), crown = pixelCell(2, 23), armor = pixelCell(3, 23);
+    log('相邻幽灵两个中心图案不同，接缝画出短金链',
+      !same(linkedSeam, plainSeam) && !same(crown, armor) && !same(crown, unmarked));
+    paired(0, 793);
+    log('双格幽灵和金链保持静止', same(linkedSeam, edge(3, 23)) && same(crown, pixelCell(2,23)) && same(armor,pixelCell(3,23)));
+    paired(0,0,'bajie');
+    const rakeIcon = pixelCell(2,23), helmIcon = pixelCell(3,23);
+    log('钉耙和正面钢盔绘制到各自落点，与金冠金甲可区分',
+      !same(rakeIcon,helmIcon) && !same(rakeIcon,crown) && !same(helmIcon,armor) && !same(rakeIcon,unmarked));
+    paired(0,793,'bajie');
+    log('八戒两格幽灵图标平稳',same(rakeIcon,pixelCell(2,23)) && same(helmIcon,pixelCell(3,23)));
+    render(null, 0);
+    const splitSeam = edge(5, 23), upper = pixelCell(5,20), lower = pixelCell(4,23);
+    paired(2, 0);
+    log('断开的两格各在真实预测高度绘制，接缝没有残链', same(splitSeam, edge(5,23)) &&
+      !same(upper,pixelCell(5,20)) && !same(lower,pixelCell(4,23)));
+
     // Use the same capped board for both renders, so settled power-up visuals cancel out.
     for (const x of [8, 9, 10]) game.board[23][x] = { c: '#aaa', pw: 'm1', oy: 0, ov: 0 };
     render(null, 337);
@@ -110,6 +139,13 @@ function checkGhostPixels(game, canvas, log) {
       return same(pixelCell(2, 23), cappedBaseline);
     });
     log('棋盘已有三个道具时九种预排标记都与普通幽灵像素一致', capHidesIcons);
+    const cappedSeam = edge(3,23), cappedSecond = pixelCell(3,23);
+    paired(0,337);
+    log('上限同时隐藏披挂的两半和金链', same(pixelCell(2,23), cappedBaseline) &&
+      same(pixelCell(3,23),cappedSecond) && same(edge(3,23), cappedSeam));
+    paired(0,337,'bajie');
+    log('上限也隐藏钉耙、钢盔和金链',same(pixelCell(2,23),cappedBaseline) &&
+      same(pixelCell(3,23),cappedSecond) && same(edge(3,23),cappedSeam));
   } finally {
     if (clockDescriptor) Object.defineProperty(performance, 'now', clockDescriptor);
     else delete performance.now;
@@ -118,8 +154,191 @@ function checkGhostPixels(game, canvas, log) {
   }
 }
 
+function checkSweepPixels(game, canvas, log) {
+  const saved = { board: game.board, piece: game.piece, countdown: game.countdown };
+  const effect = { t: 0, cells: [1,10].map(x => ({ x, y: 12, c: '#8263cc' })) };
+  const { hits, firstHit } = JellySweep.plan(effect);
+  const ctx = canvas.getContext('2d'), cw = canvas.width / 12, ch = canvas.height / 24;
+  const staff = document.createElement('canvas');
+  const unit = 50;
+  staff.width = 12 * unit; staff.height = 24 * unit;
+  const pen = staff.getContext('2d', { willReadFrequently: true });
+  const drawStaff = JellyStaff.draw;
+  let pose, reveal, transform, drawCount = 0;
+  JellyStaff.draw = function(board, p, w, h, material) {
+    transform = board.getTransform();
+    pose = p; reveal = material; drawCount++;
+    return drawStaff(board, p, w, h, material);
+  };
+  function frame(t) { effect.t = t; game.draw(); }
+  function mesh(t) {
+    frame(t);
+    pen.clearRect(0, 0, staff.width, staff.height);
+    drawStaff(pen, pose, unit, unit, reveal);
+    return pen.getImageData(0, 0, staff.width, staff.height).data;
+  }
+  function thickness(pixels, left, right) {
+    let top = staff.height, bottom = -1;
+    for (let y = 0; y < staff.height; y++) for (let x = Math.ceil(left * unit); x < right * unit; x++) {
+      if (pixels[(y * staff.width + x) * 4 + 3] > 14) {
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
+    return Math.max(0, bottom - top + 1) / unit;
+  }
+  const same = (a, b) => a.every((v, i) => v === b[i]);
+  const sample = (x, y) => [...ctx.getImageData(Math.floor(x * cw), Math.floor(y * ch), 1, 1).data];
+  try {
+    Object.assign(game, { board: game.emptyBoard(), piece: null, countdown: -500 });
+    game.sweeps.push(effect);
+    frame(10); const invisible = drawCount === 0;
+    frame(90); const early = [...reveal];
+    frame(335);
+    log('入场先隐身，金箍边缘先于棍身显现', invisible && early[0] > early[1] &&
+      early[1] < 0.05 && early[3] === 0 && reveal.every(v => v === 1));
+    const approach = [];
+    for (let t = 225; t < 628; t += 5) {
+      frame(t);
+      approach.push({ head: pose.head.x, tail: pose.tail.x, width: pose.capWidth });
+    }
+    log('蓄势直至右端停点，棒头和棒尾持续向右，迎面放大后顺势收回',
+      approach.every((p, i) => !i || (p.head > approach[i-1].head && p.tail > approach[i-1].tail)) &&
+      approach.every((p, i) => !i || (225 + i*5 <= 515 ? p.width > approach[i-1].width : p.width < approach[i-1].width)));
+    const peak = mesh(515);
+    const head = thickness(peak, pose.head.x - 1.4, 12);
+    const tail = thickness(peak, pose.tail.x - 0.05, pose.tail.x + 0.12);
+    log('峰值棒头约 2.4 格，棍尾约 0.3 格，金箍棒水平贯穿半幅场地',
+      Math.abs(head - 2.4) < 0.12 && tail > 0.21 && tail < 0.42 &&
+      Math.abs(pose.head.y - pose.tail.y) < 0.00001 && pose.head.x - pose.tail.x > 6,
+      '画布实测 ' + head.toFixed(2) + ' / ' + tail.toFixed(2) + ' 格');
+    const midX = Math.floor((pose.tail.x * 0.68 + pose.head.x * 0.32) * unit);
+    const midY = Math.floor(pose.head.y * unit);
+    const bodyAlpha = peak[4 * (midY * staff.width + midX) + 3] / 255;
+    log('棒身半透明，可透出底色', bodyAlpha > 0.04 && bodyAlpha < 0.40);
+    log('击中时棒头停住 106ms，随后反向发力', same(mesh(638), mesh(728)) && !same(mesh(728), mesh(780)));
+
+    frame(0); const left = sample(1.5, 12.5), right = sample(10.5, 12.5);
+    const hitRight = hits.find(h => h.cell.x === 10), hitLeft = hits.find(h => h.cell.x === 1);
+    const mid = 875;
+    frame(mid);
+    log('右端为空时，经过空列才击碎右边的实格，左格随后破裂',
+      firstHit === hitRight.elapsed && firstHit > JellySweep.impact.start + JellySweep.impact.duration &&
+      firstHit < mid && mid < hitLeft.elapsed &&
+      !same(right, sample(10.5, 12.5)) && same(left, sample(1.5, 12.5)));
+    // 右端这块被向左击碎，跟踪真实画布里飞出原格的紫色碎片。
+    let outside = 0;
+    const x0 = Math.ceil(6 * cw), top = Math.ceil(10 * ch), w = Math.floor(4 * cw), h = Math.ceil(5 * ch);
+    const data = ctx.getImageData(x0, top, w, h).data;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i+3] > 100 && Math.abs(data[i] - 130) < 5 && Math.abs(data[i+2] - 204) < 5) outside++;
+    }
+    log('原色碎片飞出原格', outside > 3, '外侧碎片像素 ' + outside);
+    const mirrored = { ...effect, kind:'sweep', direction:'ltr', t:0 };
+    game.sweeps[0] = mirrored;
+    game.draw(); const wholeRight = sample(10.5,12.5), wholeLeft = sample(1.5,12.5);
+    mirrored.t = mid; game.draw();
+    log('反向动作在真实棋盘镜像金箍棒，左侧先碎、右侧仍完整',
+      transform.a < 0 && !same(wholeLeft,sample(1.5,12.5)) && same(wholeRight,sample(10.5,12.5)));
+    const mirroredData = ctx.getImageData(Math.ceil(2*cw),top,w,h).data;
+    let flyingRight = 0;
+    for (let i=0; i<mirroredData.length; i+=4) {
+      if (mirroredData[i+3] > 100 && Math.abs(mirroredData[i]-130)<5 && Math.abs(mirroredData[i+2]-204)<5) flyingRight++;
+    }
+    log('反向动作把原色碎片向右甩出',flyingRight > 3);
+    game.sweeps[0] = effect;
+    frame(966); const firstOut = pose.head.x < 0 && pose.tail.x > 8;
+    frame(1110); const following = pose.tail.x > 2 && pose.tail.x < 5;
+    frame(1280);
+    log('收势棒头先出框，棍尾连续跟出', firstOut && following && pose.tail.x < 0);
+
+    // 稀疏堆顶刻意留空右一、右三列。位置直接来自棋盘实际绘制的三维棒头。
+    const arc = { t: 0, cells: [[7,10],[3,14],[5,17]].map(([x,y]) => ({ x, y, c: '#8263cc' })) };
+    game.sweeps[0] = arc;
+    const anchors = [[734,11.5,10.5],[800.91,9.5,14.5],[848.324,6,17.5],[940.361,0.5,14.5]];
+    const followsArc = anchors.every(([t,x,y]) => {
+      arc.t = t; game.draw();
+      return Math.hypot(pose.head.x - x, pose.head.y - y) < 0.001;
+    });
+    log('跨空列与空行时，棒头仍过右一第一行、右三第二行、中央第三行、左一第二行', followsArc);
+    const rakeCells = [8,13,19,22].flatMap(y => [10,11].map(x => ({x,y,c:'#8263cc'})));
+    const contactRows = {};
+    for (const direction of ['up','down']) {
+      const e = {kind:'bajie',direction,cells:rakeCells,t:0};
+      const plan = JellyRake.plan(e);
+      // On a transparent canvas isolate the gold light from the still occupied tiles.
+      function goldAt(t, effect = e) {
+        pen.clearRect(0,0,staff.width,staff.height);
+        effect.t=t; JellyRake.draw(pen,effect,unit,unit,true,() => {});
+        return pen.getImageData(0,0,staff.width,staff.height).data;
+      }
+      const first = goldAt(plan.freezeAt+1), held = goldAt(plan.freezeAt+33);
+      let goldPixels = 0, sumY = 0;
+      for (let i=0; i<first.length; i+=4) {
+        if (first[i+3]<24 || first[i]<145 || first[i]-first[i+2]<44) continue;
+        sumY += Math.floor(i/4/staff.width)/unit;
+        goldPixels++;
+      }
+      contactRows[direction] = sumY/goldPixels;
+      log('九齿钉耙 '+direction+' 绘出金色耙影，命中停顿期间像素一致',goldPixels>25 && same(first,held));
+      const shifted = {...e,rightColumn:7,cells:rakeCells.map(c => ({...c,x:c.x-4}))};
+      const edge = goldAt(plan.firstHit-1), middle = goldAt(plan.firstHit-1,shifted);
+      let visible = 0, matched = 0;
+      for (let y=0; y<staff.height; y++) for (let x=4*unit; x<staff.width; x++) {
+        const src = 4*(y*staff.width+x), dst = src - 4*4*unit;
+        if (edge[src+3]<52 || edge[src]<150 || edge[src]-edge[src+2]<44) continue;
+        visible++;
+        if (Math.abs(edge[src+3]-middle[dst+3])<9 && Math.abs(edge[src]-middle[dst])<9) matched++;
+      }
+      log('第二耙 '+direction+' 的金色耙影和光带随实格左移四列',visible>25 && matched/visible>.95);
+      game.sweeps[0]=e;
+      e.t=0; game.draw(); const intact=sample(10.5,13.5);
+      e.t=990; game.draw();
+      log('九齿钉耙 '+direction+' 正常棋盘绘制后清除实格',!same(intact,sample(10.5,13.5)));
+    }
+    log('上撩从堆底发力，下劈从堆顶发力',contactRows.up > contactRows.down+8);
+  } finally {
+    JellyStaff.draw = drawStaff;
+    game.sweeps.pop();
+    Object.assign(game, saved);
+    game.draw();
+  }
+}
+
+// 补满第 17 行时同时触发增减行和一个新补充分支。用行对象检验两个补格实际落在哪一行。
+function checkFillRowTargets(game, pressSpace, log) {
+  for (const [minus, plus, expectedRow, expectedLines] of [['m4', 'p1', 21, 4], ['m1', 'p2', 17, 1]]) {
+    for (const fast of [false, true]) {
+      game.restart();
+      game.piece = null;
+      game.countdown = 0;
+      game.countdownEnd = 0;
+      const cell = () => ({ c: '#4dd4ff', oy: 0, ov: 0, pw: null });
+      const row = game.board[17];
+      for (let x = 0; x < game.COLS - 1; x++) row[x] = cell();
+      row[0].pw = minus;
+      row[1].pw = plus;
+      row[2].pw = 'fill';
+      const destination = game.board[18];
+      destination[4] = cell();
+      for (const y of [21, 22, 23]) game.board[y][0] = cell();
+
+      const lastColumn = game.COLS - 1;
+      game.applyFillChain(lastColumn, 17);
+      game.requestSpawn();
+      if (fast) pressSpace();
+      const skipped = !fast || (!game.fillActive && !game.fillPending);
+      for (let frame = 0; !game.piece && frame < 550; frame++) game.update(16);
+
+      const hits = [lastColumn, 2].every(x => destination[x]?.c === JellyRules.FILL_COLOR);
+      log((fast ? '空格快进' : '自然播放') + '：' + minus + '/' + plus + ' 后，主链及排队分支命中原目标行',
+        game.board[expectedRow] === destination && hits && game.lines === expectedLines &&
+        skipped && !!game.piece && !game.fillActive && !game.fillPending, '目标行 ' + game.board.indexOf(destination));
+    }
+  }
+}
+
 const driver = `<script>
-(function(){
+window.addEventListener('load',function(){
   var R = [];
   var log = function(name, ok, info){ R.push({name:name, ok:!!ok, info: info===undefined?'':String(info)}); };
   var finish = function(){
@@ -162,6 +381,7 @@ const driver = `<script>
     log('画布比例 1:2', Math.abs(cv.width/cv.height-0.5)<0.02, cv.width+'x'+cv.height);
     log('画布已渲染内容', lit>20, '亮点采样 '+lit);
     (${checkGhostPixels.toString()})(G, cv, log);
+    (${checkSweepPixels.toString()})(G, cv, log);
 
     var ncv = document.getElementById('next');
     var nd = ncv.getContext('2d').getImageData(0,0,ncv.width,ncv.height).data;
@@ -313,6 +533,8 @@ const driver = `<script>
     log('动画中增行后无格子卡半空', stuckAnim===0, '卡住 '+stuckAnim+'/'+liveAnim);
     log('动画中增行后动画队列清空', G.st===null && G.fs.length===0);
 
+    (${checkFillRowTargets.toString()})(G, () => { kd(' '); ku(' '); }, log);
+
     // 连续硬降 120 块压力测试：不崩、不重叠、棋盘始终 12x24
     G.restart();
     var crashed = 0, drops = 0;
@@ -347,7 +569,7 @@ const driver = `<script>
     log('冒烟过程异常', false, (e && e.stack) || String(e));
   }
   setTimeout(finish, 500);
-})();
+});
 </script>`;
 html = html.replace('</body>', driver + '\n</body>');
 fs.writeFileSync(path.join(DIR, 'index.html'), html);
@@ -358,7 +580,7 @@ let out = '';
 try {
   out = execFileSync(browser, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required',
-    '--virtual-time-budget=4000', '--dump-dom',
+    '--virtual-time-budget=4000', '--allow-file-access-from-files', '--dump-dom',
     '--user-data-dir=' + path.join(DIR, '_profile'),
     url
   ], { encoding: 'utf8', timeout: 90000, stdio: ['ignore', 'pipe', 'ignore'] });
