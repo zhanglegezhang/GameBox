@@ -65,7 +65,7 @@ class CrawlArtwork {
   }
 
   drawAxeReturn(c, frame, age) {
-    const step = age - LOW_AXE_RETURN_AGE;
+    const step = Math.floor(age - LOW_AXE_RETURN_AGE);
     const page = this.axeReturn[Math.floor(step / 10)];
     const column = frame.index % CRAWL_TILE.columns;
     const row = (step % 10) * CRAWL_TILE.rows + Math.floor(frame.index / CRAWL_TILE.columns);

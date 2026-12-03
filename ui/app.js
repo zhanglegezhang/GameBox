@@ -254,9 +254,17 @@ function finishSession() {
 async function leavePlayer(closeWindow) {
   if (state.leaving) return;
   state.leaving = true;
-  $('#frame').inert = true;
+  const frame = $('#frame');
+  const confirmReturn = !closeWindow && state.current?.confirmReturn;
+  frame.inert = true;
   try {
     if (sessionDialog.open) sessionDialog.close('cancel');
+    if (confirmReturn) {
+      frame.contentWindow?.postMessage({ source: 'shell', type: 'pause' }, '*');
+      const choice = await sessionChoice('返回游戏库？', '离开后，下次将从第一关重新开始。',
+        '返回游戏库', null, { focusCancel: true });
+      if (choice !== 'primary') return;
+    }
     const checkpoint = state.current?.checkpoint;
     if (checkpoint) {
       try {
@@ -278,8 +286,9 @@ async function leavePlayer(closeWindow) {
       showLibrary(game);
     }
   } finally {
-    $('#frame').inert = false;
+    frame.inert = false;
     state.leaving = false;
+    if (confirmReturn) focusGame();
   }
 }
 
@@ -324,6 +333,10 @@ window.addEventListener('message', (event) => {
     case 'gameover':
       setHighScore(state.current.game, data);
       saveStore();
+      break;
+    case 'run-started':
+    case 'run-won':
+      if (state.current.game.id === 'ironfist') state.current.confirmReturn = data.type === 'run-started';
       break;
     case 'exit':
       exitGame();

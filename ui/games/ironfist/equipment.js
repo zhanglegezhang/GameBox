@@ -19,14 +19,18 @@ function freshWeapon(kind) {
   return kind === 'gun' ? { kind, rounds: MAGAZINE_SIZE, spare: 2 } : { kind };
 }
 
+function emptyPistol(weapon) {
+  return weapon?.kind === 'gun' && weapon.rounds === 0 && weapon.spare === 0;
+}
+
 const WEAPON_MOVES = {
-  gunFire:   { wind: 1, active: 1, end: 10 },
+  gunFire:   { wind: 1, active: 1, end: 10, power: 15, push: 3 },
   gunReload: { wind: 12, active: 24, end: 47 },
-  staffSwing:{ wind: 6, active: 5, end: 22, reach: SWING_REACH, power: 15, push: 5 },
+  staffSwing:{ wind: 6, active: 5, end: 22, reach: SWING_REACH, power: 16, push: 5 },
   staffLow:  { wind: 6, active: 5, end: 22, reach: SWING_REACH, power: 12, push: 4 },
   staffAir:  { wind: 6, active: 9, end: 24, reach: SWING_REACH, power: 17, push: 6 },
-  staffSlam: { wind: 32, active: 1, end: 42, reach: SLAM_REACH, rear: FOOT_SHOCK, power: 27, push: 8, heavy: true },
-  axeChop:   { wind: 7, active: 6, end: 25, reach: SWING_REACH, power: 22, push: 6 },
+  staffSlam: { wind: 32, active: 1, end: 42, reach: SLAM_REACH, rear: FOOT_SHOCK, power: 30, push: 8, heavy: true },
+  axeChop:   { wind: 7, active: 6, end: 25, reach: SWING_REACH, power: 24, push: 6 },
   axeLow:    { wind: 5, active: 5, end: 22, reach: SWING_REACH, power: 16, push: 4 },
   axeAir:    { wind: 4, active: 9, end: 24, reach: SWING_REACH, power: 23, push: 7 },
   axeSpin:   { wind: 8, active: 17, end: 39, reach: SWING_REACH, power: 32, push: 8, heavy: true }
@@ -36,8 +40,8 @@ const WEAPON_MOVES = {
 const LOW_AXE_RETURN_AGE = WEAPON_MOVES.axeLow.wind + WEAPON_MOVES.axeLow.active + 4;
 const LOW_AXE_CARRY_AGE = LOW_AXE_RETURN_AGE + 20;
 
-// Ground physics can shorten or extend flight. The animation clock reaches
-// the footfall only when the player's feet actually meet a surface.
+// These ages mark poses in the original K2 animation. Flight advances faster
+// than the grounded windup and recovery; actual ground contact selects footfall.
 const STAFF_HOP = { launch: 4, apex: 15, footfall: 26, upSpeed: 4.8, forwardSpeed: 1 };
 
 function staffSlamFrame(action) {

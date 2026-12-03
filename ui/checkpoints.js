@@ -1,6 +1,6 @@
 const sessionDialog = document.querySelector('#session-dialog');
 
-function sessionChoice(title, note, primary, secondary) {
+function sessionChoice(title, note, primary, secondary, { focusCancel = false } = {}) {
   if (sessionDialog.open) return Promise.resolve('cancel');
   sessionDialog.querySelector('#session-title').textContent = title;
   sessionDialog.querySelector('#session-note').textContent = note;
@@ -9,11 +9,15 @@ function sessionChoice(title, note, primary, secondary) {
   const other = sessionDialog.querySelector('#session-secondary');
   other.hidden = !secondary;
   other.textContent = secondary || '';
+  const cancel = sessionDialog.querySelector('button[value="cancel"]');
+  cancel.autofocus = focusCancel;
+  main.autofocus = !focusCancel;
+  const initial = focusCancel ? cancel : main;
   sessionDialog.returnValue = 'cancel';
   return new Promise(resolve => {
     sessionDialog.addEventListener('close', () => resolve(sessionDialog.returnValue), { once: true });
     sessionDialog.showModal();
-    main.focus();
+    initial.focus();
   });
 }
 

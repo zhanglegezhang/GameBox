@@ -34,7 +34,12 @@ const FIST_POSES = {
   throwerWalk: [580, 1121, 154, 190, 72],
   throwerWindLate: [740, 1121, 183, 196, 79],
   foremanSweepWind: [3, 1323, 243, 264, 119],
-  foremanSweep: [252, 1323, 306, 252, 122]
+  foremanSweep: [252, 1323, 306, 252, 122],
+  overseerWalk: [2, 2, 132, 197, 57],
+  overseerWind: [138, 2, 155, 175, 70],
+  overseerStrike: [297, 2, 238, 181, 98],
+  overseerIdle: [539, 2, 169, 196, 71],
+  overseerHurt: [712, 2, 217, 193, 115]
 };
 
 // The bent arm holds the axe against the body. The outstretched hand bears weight.

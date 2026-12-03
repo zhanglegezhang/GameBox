@@ -36,14 +36,14 @@
       "id": "ironfist",
       "name": "波兰铁拳",
       "subtitle": "WARSAW IRON FIST",
-      "description": "穿过华沙旧厂区，拾取长棍、手枪和消防斧，迎战街头混混与铁锤工头。",
+      "description": "穿过华沙旧厂区的六个区域，搭吊篮、跃上转运架，一路打到总控机房。",
       "folder": "ironfist",
       "entry": "index.html",
       "cover": "cover.webp",
       "hero": "cover.webp",
       "tags": ["动作格斗", "横版闯关"],
       "accent": "#ef7054",
-      "version": "0.2.8"
+      "version": "0.2.36"
     }
   ]
 }
