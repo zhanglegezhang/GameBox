@@ -1,12 +1,12 @@
 'use strict';
 
 const DISTRICT_ART = {
-  street:   { band:0, plateHeight:213 },
-  workshop: { band:1, plateHeight:188, clerestory:182 },
-  boiler:   { band:2, plateHeight:188, clerestory:132 },
+  street:   { band:0, plateHeight:213, pitTile:0 },
+  workshop: { band:1, plateHeight:188, clerestory:182, pitTile:1 },
+  boiler:   { band:2, plateHeight:188, clerestory:132, pitTile:2 },
   canal:    { band:0, plateHeight:226, plate:'district-canal.webp' },
-  transfer: { band:1, plateHeight:222, plate:'district-transfer.webp' },
-  control:  { band:2, plateHeight:222, plate:'district-control.webp' }
+  transfer: { band:1, plateHeight:222, plate:'district-transfer.webp', pitTile:3 },
+  control:  { band:2, plateHeight:222, plate:'district-control.webp', pitTile:4 }
 };
 
 // Each horizontal band carries the same industrial fittings in the materials of one stage.
@@ -26,6 +26,7 @@ class SceneryArt {
     this.image = new Image();
     this.expansion = new Image();
     this.traps = new Image();
+    this.pitInteriors = new Image();
   }
 
   stamp(c, run, tile, x, y, w, h) {
@@ -53,6 +54,7 @@ class SceneryArt {
     const trap = run.zone.traps?.find(pit => pit.left === left);
     if (trap) this.pit(c,run,trap);
     else if (run.zone.theme === 'canal') this.water(c,run,left,right,FLOOR_Y+23,false);
+    else this.dryPit(c,run,left,right);
     const span = 23;
     // The top lip ends on the collision edge. Only broken rebar extends into the shaft.
     const inset = span * .66;
@@ -61,6 +63,18 @@ class SceneryArt {
     this.stamp(c, run, 'bank', 0, FLOOR_Y, span, 45);
     c.restore();
     if (trap) this.pitEdges(c,left,right);
+  }
+
+  dryPit(c, run, left, right) {
+    const {pitTile} = DISTRICT_ART[run.zone.theme];
+    const size = 512;
+    // Sample inside each tile so filtering cannot pick up an adjacent pit.
+    const x = pitTile % 3 * size + 2;
+    const y = Math.floor(pitTile / 3) * size + 2;
+    c.save();
+    c.imageSmoothingEnabled = true;
+    c.drawImage(this.pitInteriors,x,y,size-4,size-4,left,FLOOR_Y,right-left,58);
+    c.restore();
   }
 
   water(c, run, left, right, y, rapid) {

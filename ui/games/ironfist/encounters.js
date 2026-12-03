@@ -158,7 +158,7 @@ class IronFistEncounters {
         e.passive = true;
         const x = (door.left + door.right) / 2;
         this.changedDecks = [...this.run.zone.platforms,door];
-        this.run.items.push({kind:'bread',x,y:door.y,taken:false});
+        this.run.items.push({kind:'bread',x,y:door.y,taken:false,encounterReward:true});
         this.run.announce('维修侧门已开，跳上去拿面包。',100);
         this.run.events.push('serviceDoor');
       }
@@ -373,12 +373,15 @@ class IronFistEncounters {
       const dx = Math.min(box.speed,box.stop - box.x);
       box.x += dx;
       if (p.grounded && p.riding === box.id) run.movePlayer(dx,false);
+      for (const e of run.enemies) {
+        if (e.hp > 0 && !e.pitFall && e.pursuitRide === box.id) e.x += dx;
+      }
       for (const item of run.items) if (!item.taken && item.riding === box.id) item.x += dx;
     }
     const east = this.floats[1];
     if (east.x >= 1180 && !east.supplied) {
       east.supplied = true;
-      run.items.push({kind:'bread',x:east.x,y:east.y,taken:false,riding:east.id});
+      run.items.push({kind:'bread',x:east.x,y:east.y,taken:false,riding:east.id,encounterReward:true});
     }
   }
 
@@ -562,6 +565,8 @@ class IronFistEncounters {
         const target = this.findGun(e);
         if (!target) { e.gunPhase = 'return'; return true; }
         if (!floorStep(e,target.x,2.3)) return true;
+        const exchange = run.exchangeBuffered;
+        if (run.canPickUpWeapon(exchange) && run.nearbyWeapon(exchange) === target) return true;
         e.takenGun = target.weapon || freshWeapon('gun');
         target.taken = true;
         this.changeKind(e,'suit');
@@ -582,7 +587,7 @@ class IronFistEncounters {
         }
         return true;
       case 'reload':
-        if (++e.gunAge === 28) {
+        if (++e.gunAge === ENEMY_RELOAD_TICKS) {
           e.takenGun.rounds = MAGAZINE_SIZE;
           e.takenGun.spare--;
           e.gunPhase = 'armed';

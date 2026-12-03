@@ -295,11 +295,13 @@ class IronFistRenderer {
       this.scenery.image.src = 'scenery.webp';
       this.scenery.expansion.src = 'scenery-expansion.webp';
       this.scenery.traps.src = 'pit-traps.webp';
+      this.scenery.pitInteriors.src = 'pit-interiors.webp';
       this.obstacles.image.src = 'obstacles.webp';
       const images = [this.pickupBlueprints, this.sprites.image, this.sprites.arsenal, this.sprites.staff, this.sprites.selectedStaff, this.sprites.axeChop,
         this.sprites.axeCarry, this.sprites.crawl.sheet, this.sprites.crawl.equipment,
         this.sprites.crawl.legs, ...this.sprites.crawl.reload, ...this.sprites.crawl.axeReturn, ...Object.values(this.sprites.falls), this.plate,
-        ...Object.values(this.panoramas), this.scenery.image, this.scenery.expansion, this.scenery.traps, this.obstacles.image,
+        ...Object.values(this.panoramas), this.scenery.image, this.scenery.expansion, this.scenery.traps,
+        this.scenery.pitInteriors, this.obstacles.image,
         this.sprites.fragments, this.sprites.overseer, this.sprites.pitHero];
       this.loading = Promise.all(images.map(image => image.decode()))
         .then(() => true).catch(() => { this.loading = null; return false; });
@@ -533,16 +535,23 @@ class IronFistRenderer {
     const width = Math.ceil(2 * side * scale) + 1;
     const height = Math.ceil((above + below) * scale) + 1;
     if (x >= c.canvas.width || y >= c.canvas.height || x + width <= 0 || y + height <= 0) return;
-    // Keep the buffers large enough for the longest weapon, and touch only the current fighter's rectangle.
+    // The shifted outline samples past the crop, so keep two clear backing pixels at its right and bottom.
+    const bufferWidth = width + 2;
+    const bufferHeight = height + 2;
     for (const layer of [sprite,rim]) {
       const tile = layer.canvas;
-      if (tile.width < width) tile.width = width;
-      if (tile.height < height) tile.height = height;
+      if (tile.width < bufferWidth) tile.width = bufferWidth;
+      if (tile.height < bufferHeight) tile.height = bufferHeight;
       layer.resetTransform();
-      layer.clearRect(0,0,width,height);
+      layer.clearRect(0,0,bufferWidth,bufferHeight);
     }
+    sprite.save();
+    sprite.beginPath();
+    sprite.rect(0,0,width,height);
+    sprite.clip();
     sprite.setTransform(scale,0,0,scale,offsetX-x,offsetY-y);
     this.sprites.draw(sprite,actor,frame);
+    sprite.restore();
     rim.globalCompositeOperation = 'source-over';
     rim.save();
     rim.beginPath();

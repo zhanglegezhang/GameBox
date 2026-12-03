@@ -193,6 +193,7 @@ test('第一处断桥可以跳过，跌进尖刺返回同侧并扣 24 体力', (
 test('管道阻挡站立进入；松开趴下键仍贴地爬出，可从反方向返回', () => {
   const run = new Run();
   run.enter(1);
+  run.enemies = [];
   const p = run.player;
   p.x = 182;
   advance(run, 25, { dir: 1 });
@@ -605,6 +606,7 @@ test('举拳挡住锤扫，站着挡不住震波，读到举锤信号可以跃�
     const run = new Run();
     run.enter(2);
     const foe = run.enemies.find(e=>e.kind==='foreman');
+    run.enemies = [foe];
     run.player.x = foe.x-45;
     let blocked = false, sawWave = false, jumped = false;
     for (let i = 0; i < 240; i++) {
@@ -662,6 +664,7 @@ test('守门与掉枪当场生效，倒地者可走过，碎片散尽后仍可�
   const run = new Run();
   const suit = run.enemies.find(e=>e.kind==='suit');
   const guard = run.enemies.find(e=>e.gate);
+  run.enemies = [suit,guard];
   const attack = {move:'bullet'}, damage = {power:Math.max(suit.hp,guard.hp), push:0};
   run.hitFoe(suit,attack,damage);
   const droppedGun=run.items.find(i=>i.kind==='gun' && i.x===suit.x);
@@ -829,8 +832,8 @@ test('工头倒地和碎裂期间不再交战，满四秒打开通往泵站的�
 
 test('六关各有 22 到 24 名敌人，巡逻有支撑，守门人和 Boss 编排正确', () => {
   const expected = [
-    [7150,24,8,6,'thrower'], [7250,24,9,7,'thrower'], [3675,22,5,5,'foreman'],
-    [4080,23,6,7,'shield'], [4620,23,8,7,'suit'], [3260,22,5,5,null]
+    [7150,24,8,3,'thrower'], [7250,24,9,3,'thrower'], [3675,22,5,2,'foreman'],
+    [4080,23,6,4,'shield'], [4620,23,8,4,'suit'], [3260,22,5,2,null]
   ];
   const baseHp = {punk:88, bruiser:184, suit:136, brawler:128, shield:184, thrower:120, foreman:712, overseer:540};
   const run = new Run();
@@ -971,6 +974,35 @@ test('倒地者在活人后方，镜头移开期间也会按时碎裂并清除',
   painted.length=0;
   renderer.draw(run);
   assert.ok(!painted.includes(defeated));
+});
+
+test('共用轮廓画布换小角色时会清空采样留白，人物也绘制在裁切范围内', () => {
+  const draw = vm.runInContext('IronFistRenderer.prototype.drawOutlinedFighter', runtime);
+  function context(width, height) {
+    return {
+      canvas: { width, height },
+      resetTransform() {}, setTransform() {}, save() {}, restore() { this.clipped = null; },
+      clearRect(...rect) { this.cleared = rect; },
+      beginPath() {}, rect(...rect) { this.path = rect; }, clip() { this.clipped = this.path; },
+      drawImage() {}, fillRect() {}
+    };
+  }
+  const sprite = context(0, 0), rim = context(0, 0);
+  let spriteCrop;
+  const renderer = { c: context(640, 480), fighterLayer: sprite, rimLayer: rim,
+    sprites: { draw(layer) { spriteCrop = layer.clipped; } } };
+  const position = { x: 150, y: 120 };
+  const transform = { a: 2, e: 0, f: 0 };
+  draw.call(renderer, position, 1, transform);
+  const initialWidth = sprite.canvas.width;
+  draw.call(renderer, { ...position, kind: 'punk' }, 2, transform);
+  const [, , width, height] = spriteCrop;
+  assert.deepEqual(rim.path, spriteCrop);
+  for (const layer of [sprite, rim]) {
+    assert.deepEqual(layer.cleared, [0, 0, width + 2, height + 2]);
+    assert.equal(layer.canvas.width, initialWidth);
+    assert.equal(layer.clipped, null);
+  }
 });
 
 test('角色关键姿势对应有效帧，两种头目预警使用不同图像', () => {
@@ -1275,7 +1307,7 @@ test('手枪站射、趴射与空中射击在两个方向可命中285单位处�
       if (posture==='air') Object.assign(p,{grounded:false,y:p.y-10});
       const foe=new Run().enemies.find(e=>e.kind==='bruiser');
       const x=p.x+face*(edge+model.foeRadius(foe.kind));
-      Object.assign(foe,{x,min:x,max:x});
+      Object.assign(foe,{x,min:x,max:x,passive:true});
       run.enemies=[foe];
       run.boxes=[];
       run.step({light:true,down:posture==='low'});

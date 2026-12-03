@@ -1,6 +1,7 @@
 'use strict';
 
 const MAGAZINE_SIZE = 30;
+const ENEMY_RELOAD_TICKS = 28;
 const FIGHTER_SCALE = 0.8;
 const ART_PIXELS = 4;
 // The neutral fighter spans 115 atlas pixels, measured at the same zoom as each attack.

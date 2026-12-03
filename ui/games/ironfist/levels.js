@@ -51,6 +51,10 @@ function rackDeck(left, right, y, supportY = FLOOR_Y) {
   return { left, right, y, supportY, kind:'bridge' };
 }
 
+function supplyBoxes(positions, breadPositions) {
+  return positions.map(x => ({ x, drop: breadPositions.includes(x) ? 'bread' : null }));
+}
+
 const IRON_DISTRICT = [
   {
     name: '厂区外街', sign: 'BRAMA', theme: 'street', width: STREET_WIDTH,
@@ -64,9 +68,8 @@ const IRON_DISTRICT = [
       rackDeck(3580,4010,151),rackDeck(3744,3984,98,151),
       {left:4380,right:4505,y:157,kind:'crate'},{left:5660,right:5800,y:154,kind:'bridge'}],
     ducts: [{left:1460,right:1520,bottom:183},{left:2845,right:2952,bottom:183},{left:5240,right:5330,bottom:183}],
-    boxes: [685,1760,2648,3220,3870,4940,5952,6480].map(x=>({x,drop:'bread'})),
-    items: [{kind:'staff',x:94,y:FLOOR_Y},{kind:'glove',x:1810,y:139},{kind:'axe',x:2085,y:FLOOR_Y},
-      {kind:'glove',x:3500,y:139},{kind:'axe',x:3928,y:98},{kind:'bread',x:5728,y:154}],
+    boxes: supplyBoxes([685,1760,2648,3220,3870,4940,5952,6480], [685,2648,4940]),
+    items: [{kind:'staff',x:94,y:FLOOR_Y},{kind:'axe',x:3928,y:98},{kind:'bread',x:5728,y:154}],
     enemies: [
       { kind: 'punk', x: 171, min: 107, max: 213, shirt: 0 },
       { kind: 'brawler', x: 260, min: 78, max: 507 },
@@ -92,7 +95,7 @@ const IRON_DISTRICT = [
       [135, '长棍 J 跨步前捅，K 小跳重落。棍梢砸地时命中。按住 L 格挡。'],
       [378, '断桥下面有尖刺。靠近黄黑标线，按住 D 再按空格跃过。也能把坑边的敌人击落。'],
       [610, '留意西装混混抬手，按 S 趴下避开子弹。击败他会掉落手枪。'],
-      [940, '穿过砖窑货场。货箱上方的栈桥有强化拳套。'],
+      [940, '绕过的敌人会从后方追来，也会捡走沿路留下的补给和武器。'],
       [2850, '沿铁路转盘前进，断口上方有旧栈桥。'],
       [3558, '铁路货架有两层。空中再按空格可以直接上顶层，消防斧在东端。'],
       [6230, '东侧货运闸在前方。留意靠站的运料车和带钥匙的守门人。']
@@ -113,10 +116,9 @@ const IRON_DISTRICT = [
       {left:2910,right:3020,y:161,kind:'crate'},{left:3060,right:3180,y:129,kind:'bridge'},
       {left:4510,right:4610,y:165,kind:'crate'},{left:4625,right:4770,y:138,kind:'bridge'},
       {left:5900,right:6035,y:158,kind:'crate'}],
-    boxes:[1088,1590,2185,2800,3380,4380,5050,6490,6830].map(x=>({x,drop:'bread'})),
+    boxes:supplyBoxes([1088,1590,2185,2800,3380,4380,5050,6490,6830], [1590,3380,6490]),
     items:[{kind:'glove',x:806,y:99},{kind:'axe',x:106,y:FLOOR_Y},
-      {kind:'gun',x:1790,y:163},{kind:'staff',x:2650,y:94},{kind:'glove',x:4680,y:138},
-      {kind:'axe',x:5165,y:FLOOR_Y},{kind:'glove',x:5940,y:158}],
+      {kind:'staff',x:2650,y:94}],
     enemies:[
       {kind:'shield',x:713,min:595,max:927},{kind:'punk',x:148,min:105,max:151,shirt:2},
       {kind:'punk',x:445,min:401,max:476,shirt:0},{kind:'punk',x:834,min:796,max:870,shirt:1},
@@ -137,7 +139,7 @@ const IRON_DISTRICT = [
     hints:[[0,'车间入口有消防斧。持械走到标记下，按 E 交换武器。'],[155,'按住 S + D 爬过管道，趴着也能按 J 攻击。'],
       [351,'跳上货箱，走到上层走道的拳套蓝图下方，可拾取强化拳套。'],[660,'可以从上层绕到持盾工身后。拳击重击、棒击大地和旋风斧都能破盾。'],
       [1018,'前方地面漏油。可以跳上货箱躲避，或借惯性按 S 滑到盾后。'],
-      [1300,'沿装配线向东。前方吊装区的货箱上有一把手枪。'],
+      [1300,'沿装配线向东。前方可搭吊篮，也可以从上层桥架通过。'],
       [2360,'装配架上下都有守卫。单跳可以上第一层，空中补跳能直达放长棍的顶层。'],
       [4660,'天车走廊跨过地槽，沿高处也能通过。'],
       [5060,'下一名持盾工会抢地上的手枪。按 E 可丢下当前武器。'],
@@ -153,9 +155,8 @@ const IRON_DISTRICT = [
       rackDeck(1370,1670,148),rackDeck(1470,1670,96,148),
       {left:1880,right:2020,y:161,kind:'crate'},rackDeck(2780,2846,152)],
     ducts:[{left:1230,right:1330,bottom:183},{left:2670,right:2745,bottom:183},{left:2868,right:2940,bottom:183}],
-    boxes:[138,1130,1450,2990,3035].map(x=>({x,drop:'bread'})),
-    items:[{kind:'staff',x:400,y:FLOOR_Y},{kind:'glove',x:925,y:139},{kind:'axe',x:1060,y:FLOOR_Y},
-      {kind:'glove',x:1640,y:96},{kind:'bread',x:3070,y:FLOOR_Y}],
+    boxes:supplyBoxes([138,1130,1450,2990,3035], [138,1450]),
+    items:[{kind:'glove',x:1640,y:96},{kind:'bread',x:3070,y:FLOOR_Y}],
     enemies:[
       patrol('punk',240,27,{shirt:1}),patrol('punk',337,27,{shirt:2}),patrol('punk',481,25,{shirt:0}),
       patrol('bruiser',610,84,{elite:true}),{kind:'brawler',x:869,min:836,max:874},
@@ -191,10 +192,8 @@ const IRON_DISTRICT = [
       rackDeck(2745,2990,155)
     ],
     ducts:[{left:1950,right:2030,bottom:183}],
-    boxes:[192,700,1650,2290,3160,3715].map(x=>({x,drop:'bread'})),
-    items:[{kind:'staff',x:95,y:FLOOR_Y},{kind:'bread',x:1295,y:111},
-      {kind:'glove',x:1264,y:111},{kind:'axe',x:1505,y:FLOOR_Y},
-      {kind:'bread',x:2360,y:150},{kind:'gun',x:2850,y:155},
+    boxes:supplyBoxes([192,700,1650,2290,3160,3715], [700]),
+    items:[{kind:'glove',x:1264,y:111},{kind:'bread',x:1295,y:111},{kind:'gun',x:2850,y:155},
       {kind:'bread',x:3655,y:FLOOR_Y}],
     enemies:[
       patrol('punk',249,23,{shirt:0}),patrol('brawler',365,42),patrol('punk',510,46,{shirt:1}),
@@ -233,11 +232,9 @@ const IRON_DISTRICT = [
       {left:2410,right:2585,y:155,kind:'bridge'},
       {left:3200,right:3350,y:153,kind:'bridge'},rackDeck(4090,4340,145)],
     ducts:[{left:3540,right:3620,bottom:183}],
-    boxes:[180,770,1100,2275,2690,3090,3755,3985].map(x=>({x,drop:'bread'})),
+    boxes:supplyBoxes([180,770,1100,2275,2690,3090,3755,3985], [770,3090]),
     items:[{kind:'axe',x:102,y:FLOOR_Y},{kind:'bread',x:2195,y:FLOOR_Y},
-      {kind:'glove',x:1930,y:81},{kind:'staff',x:1995,y:81},
-      {kind:'bread',x:2540,y:155},{kind:'gun',x:2900,y:FLOOR_Y},
-      {kind:'bread',x:4180,y:145}],
+      {kind:'glove',x:1930,y:81},{kind:'bread',x:4180,y:145}],
     enemies:[
       patrol('punk',249,26,{shirt:0}),patrol('punk',350,54,{shirt:2}),patrol('bruiser',475,44),
       patrol('punk',636,23,{y:154,shirt:1}),patrol('suit',819,51),patrol('shield',975,35),
@@ -271,10 +268,8 @@ const IRON_DISTRICT = [
       {left:1580,right:1740,y:144,kind:'bridge'},
       rackDeck(2010,2185,155)],
     ducts:[{left:1300,right:1385,bottom:183}],
-    boxes:[203,610,1020,1810,2140].map(x=>({x,drop:'bread'})),
-    items:[{kind:'staff',x:110,y:FLOOR_Y},{kind:'glove',x:1195,y:154},
-      {kind:'axe',x:2090,y:155},{kind:'bread',x:2275,y:FLOOR_Y},
-      {kind:'gun',x:2355,y:FLOOR_Y}],
+    boxes:supplyBoxes([203,610,1020,1810,2140], [610,1810]),
+    items:[{kind:'bread',x:2275,y:FLOOR_Y},{kind:'gun',x:2355,y:FLOOR_Y}],
     enemies:[
       patrol('punk',273,30,{shirt:0}),patrol('punk',339,17,{shirt:1}),patrol('shield',404,53,{elite:true}),
       patrol('punk',506,28,{shirt:2}),patrol('punk',567,14,{shirt:0}),patrol('bruiser',678,26),

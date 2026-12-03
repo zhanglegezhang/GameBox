@@ -106,6 +106,16 @@ const OVERHEAD_TURN_TICKS = Math.round(.3 * COMBAT_TICKS_PER_SECOND);
 const OVERSEER_TURN_TICKS = 14;
 const STOMP = { power: 12, push: 3 };
 const PLAYER_RECOIL_TICKS = 13;
+const PURSUIT_TRIGGER = CAMERA_WIDTH / 4;
+const PURSUIT_SPEED = WALK * PLAYER_SPEED_SCALE * 1.15;
+const PURSUIT_JUMP_SPEED = PLAYER_JUMP.launchSpeed;
+const PURSUIT_LOOT_RANGE = 64;
+const ITEM_REACH = 18;
+const BREAD_RECOVERY = 28;
+const ENEMY_GLOVE_TICKS = 30 * COMBAT_TICKS_PER_SECOND;
+const ENEMY_GLOVE_DAMAGE = 1.2;
+const ENEMY_STAFF_REACH = 1.25;
+const ENEMY_AXE_DAMAGE = 1.35;
 
 function actorScale(kind) {
   return !kind || kind==='punk' || kind==='bruiser' || kind==='suit' ? FIGHTER_SCALE : FOES[kind]?.scale ?? 1;
@@ -121,6 +131,16 @@ function isBoss(kind) {
 
 function enemyWindup(enemy) {
   return enemy.actionWind ?? ENEMY_MOVES[enemy.action].wind;
+}
+
+function enemyMeleeDamage(enemy, power) {
+  const weapon = enemy.weapon?.kind === 'axe' ? ENEMY_AXE_DAMAGE : 1;
+  const glove = enemy.gloveTicks > 0 ? ENEMY_GLOVE_DAMAGE : 1;
+  return Math.round(power * weapon * glove);
+}
+
+function enemyReach(enemy, reach) {
+  return reach !== undefined && enemy.weapon?.kind === 'staff' ? reach * ENEMY_STAFF_REACH : reach;
 }
 
 function advanceEnemyTurn(enemy, player, dx) {
@@ -211,6 +231,7 @@ class IronFistRun {
     this.freeze = 0;
     this.notice = null;
     this.areaBanner = Math.round(1.83 * COMBAT_TICKS_PER_SECOND);
+    this.passedX = 40;
     this.exchangeBuffered = false;
     this.jumpHeld = false;
     this.effects = [];
@@ -289,6 +310,13 @@ class IronFistRun {
       const dx = m.x - m.prevX;
       if (!dx) continue;
       if (p.grounded && p.riding === m.id) this.movePlayer(dx);
+      for (const e of this.enemies) {
+        if (e.hp > 0 && !e.pitFall && e.pursuitRide === m.id) {
+          e.x = this.limitObstacleTravel(e, e.height, foeRadius(e.kind),
+            clamp(e.x + dx, 12, this.zone.width - 12));
+          e.pursuitRide = this.ridingAt(e.x,e.y);
+        }
+      }
       for (const item of this.items) {
         if (!item.taken && item.riding === m.id) item.x += dx;
       }
@@ -701,9 +729,10 @@ class IronFistRun {
   }
 
   hitBox(box, power, face, contact) {
+    if (box.hp <= 0) return;
     box.hp -= power;
     this.effect(box.hp <= 0 ? 'debris' : 'hit', contact?.x ?? box.x, contact?.y ?? box.y - 14, face);
-    if (box.hp <= 0) this.items.push({ kind: box.drop, x: box.x, y: box.y, taken: false });
+    if (box.hp <= 0 && box.drop) this.items.push({ kind: box.drop, x: box.x, y: box.y, taken: false });
   }
 
   resolveStaffSlam(a, landed) {
@@ -908,15 +937,18 @@ class IronFistRun {
     const p = this.player;
     e.hp = 0;
     e.recoil = e.action = e.actionWind = e.pitFall = null;
+    e.pursuitFlight = e.pursuitRide = null;
     e.counter = 0;
     e.moving = false;
     e.fallen = bank === undefined ? ENEMY_FALL_TICKS : 0;
     e.deathAge = bank === undefined ? 0 : SHATTER_START_TICKS + SHATTER_TICKS;
     this.defeated++;
     const handledDrop = this.encounters.defeats(e,bank);
-    if (e.kind === 'suit' && !handledDrop) {
-      this.placeWeapon(freshWeapon('gun'),bank ?? e.x,bank === undefined ? e.y : FLOOR_Y);
-      this.announce('手枪掉落');
+    const drop = e.weapon || (e.kind === 'suit' && !handledDrop ? freshWeapon('gun') : null);
+    e.weapon = null;
+    if (drop) {
+      this.placeWeapon(drop,bank ?? e.x,bank === undefined ? e.y : FLOOR_Y);
+      this.announce(EQUIPMENT[drop.kind].name + '掉落');
     }
     if (isBoss(e.kind)) {
       this.status = 'bossFalling';
@@ -1031,7 +1063,7 @@ class IronFistRun {
     const target = before + recoilStep(e);
     const bounded = e.pitFall ? clamp(target,trap.left+.5,trap.right-.5)
       : trap ? (direction > 0 ? Math.min(target,trap.right-.5) : Math.max(target,trap.left+.5))
-      : clamp(target,e.min,e.max);
+      : e.pursuing ? clamp(target,12,this.zone.width-12) : clamp(target,e.min,e.max);
     let next = this.limitObstacleTravel(e,e.height,foeRadius(e.kind),bounded);
     if (floor && !trap) next = clamp(next,floor[0],floor[1]);
     e.x = next;
@@ -1039,6 +1071,7 @@ class IronFistRun {
     if (trap && !e.pitFall && trap.left < next && next < trap.right && this.surface(next,e.y,e.y) === null) {
       e.pitFall = {trap,side:-direction,vy:0};
       e.action = e.actionWind = null;
+      e.pursuitFlight = e.pursuitRide = null;
       e.counter = 0;
     }
   }
@@ -1074,8 +1107,131 @@ class IronFistRun {
     }
   }
 
+  pursuitAirStep(actor, vx, vy) {
+    const radius = foeRadius(actor.kind);
+    const x = this.limitObstacleTravel(actor,actor.height,radius,
+      clamp(actor.x + vx,12,this.zone.width-12));
+    vy = Math.min(MAX_FALL_SPEED,vy + GRAVITY);
+    let nextY = actor.y + vy;
+    if (vy < 0) {
+      for (const m of this.machines) {
+        if (pressOverlaps(m,x,radius) && actor.y-actor.height >= m.prevBottom-.01 &&
+            nextY-actor.height < m.bottom) {
+          nextY = Math.min(actor.y,m.bottom+actor.height);
+          vy = 0;
+        }
+      }
+    }
+    const ground = this.surface(x,actor.y,nextY);
+    const pit = ground === null && vy >= 0 ? this.trapAt(x) : null;
+    const contact = pit && nextY >= pitContactHeight(pit,x,radius,this.frame) ? pit : null;
+    return {x,y:ground ?? nextY,vy,grounded:ground !== null,pit,contact};
+  }
+
+  startPursuitJump(e, vx, launchSpeed, climb) {
+    // Check the same arc the enemy will follow before committing at an edge.
+    const sample = { kind:e.kind, height:e.height, x:e.x, y:e.y };
+    let vy = launchSpeed;
+    for (let tick = 0; tick < 40; tick++) {
+      const next = this.pursuitAirStep(sample,vx,vy);
+      if (next.grounded) {
+        if (this.ridingAt(next.x,next.y) !== null) return false;
+        if (climb ? next.y >= e.y-.5 : Math.abs(next.x-e.x) <= 8) return false;
+        e.pursuitFlight = {vx,vy:launchSpeed};
+        e.pursuitRide = null;
+        return true;
+      }
+      if (next.contact || next.y > FIST_HEIGHT+35) return false;
+      sample.x = next.x;
+      sample.y = next.y;
+      vy = next.vy;
+    }
+    return false;
+  }
+
+  advancePursuitFlight(e, sliding) {
+    const flight = e.pursuitFlight;
+    const next = this.pursuitAirStep(e,sliding || e.stun ? 0 : flight.vx,flight.vy);
+    e.stride += Math.abs(next.x-e.x)/7;
+    e.moving = next.x !== e.x;
+    e.x = next.x;
+    e.y = next.y;
+    flight.vy = next.vy;
+    if (next.grounded) {
+      e.pursuitFlight = null;
+      e.pursuitRide = this.ridingAt(e.x,e.y);
+      if (next.vy > 2) this.effect('land',e.x,e.y);
+    } else if (next.pit && (next.contact || next.y > FIST_HEIGHT+35)) {
+      e.pitFall = {trap:next.pit,side:flight.vx > 0 ? -1 : 1,vy:next.vy};
+      this.finishPitEnemy(e);
+    } else if (next.y > FIST_HEIGHT+35) {
+      this.defeatFoe(e);
+    }
+  }
+
+  movePursuer(e, x, y, stop, divided) {
+    const heightDifference = y-e.y;
+    if (divided && heightDifference > 0 && Math.abs(x-e.x) < 32) {
+      const deck = this.encounters.platforms.find(p => p.y === e.y && within(e.x,p));
+      if (deck) x = e.x-deck.left <= deck.right-e.x ? deck.left-14 : deck.right+14;
+      stop = 0;
+    }
+    const gap = x-e.x, direction = Math.sign(gap);
+    const climb = divided && heightDifference < 0 && Math.abs(gap) <= 84;
+    const canTryJump = this.frame >= (e.pursuitRetryAt ?? 0);
+    if (climb && canTryJump) {
+      e.pursuitRetryAt = this.frame + 8;
+      const vx = clamp(gap/15,-PURSUIT_SPEED,PURSUIT_SPEED);
+      if (this.startPursuitJump(e,vx,-PURSUIT_JUMP_SPEED,true)) return;
+    }
+    const dx = direction*Math.min(PURSUIT_SPEED,Math.max(0,Math.abs(gap)-stop));
+    if (!dx) return;
+    const open = this.limitObstacleTravel(e,e.height,foeRadius(e.kind),
+      clamp(e.x+dx,12,this.zone.width-12));
+    if (open !== e.x && this.surface(open,e.y,e.y) !== null) {
+      let next = open;
+      for (const other of this.enemies) {
+        const ahead = (other.x-e.x)*direction;
+        if (other === e || other.hp <= 0 || other.passive || other.pitFall ||
+            Math.abs(other.y-e.y)>8 || ahead<=0 || ahead>28) continue;
+        const clearance = Math.max(0,ahead-foeRadius(e.kind)-foeRadius(other.kind));
+        next = e.x + direction*Math.min(Math.abs(next-e.x),clearance);
+      }
+      e.moving = next !== e.x;
+      e.stride += Math.abs(next-e.x)/7;
+      e.x = next;
+      e.pursuitRide = this.ridingAt(e.x,e.y);
+    } else if (!climb && canTryJump) {
+      e.pursuitRetryAt = this.frame + 8;
+      const vx = direction*PURSUIT_SPEED;
+      if (e.y < FLOOR_Y && this.startPursuitJump(e,vx,0,false)) return;
+      this.startPursuitJump(e,vx,-PURSUIT_JUMP_SPEED,false);
+    }
+  }
+
+  reloadPursuitGun(e) {
+    const gun = e.weapon;
+    if (gun?.kind !== 'gun' || gun.rounds > 0) return false;
+    if (!gun.spare) {
+      this.placeWeapon(gun,e.x,e.y);
+      e.weapon = null;
+      e.reloadTicks = 0;
+      return false;
+    }
+    e.reloadTicks = (e.reloadTicks ?? 0) + 1;
+    if (e.reloadTicks === ENEMY_RELOAD_TICKS) {
+      gun.rounds = MAGAZINE_SIZE;
+      gun.spare--;
+      e.reloadTicks = 0;
+      e.delay = 8;
+      this.events.push('reload');
+    }
+    return true;
+  }
+
   updateEnemy(e) {
     if (e.hp <= 0) return;
+    if (e.gloveTicks > 0) e.gloveTicks--;
     if (this.encounters.falling.has(e)) {
       if (e.stun) e.stun--;
       if (e.flash) e.flash--;
@@ -1093,14 +1249,27 @@ class IronFistRun {
       return;
     }
     if (e.shieldOpen) e.shieldOpen--;
+    if (e.pursuing && !e.pursuitFlight && this.surface(e.x,e.y,e.y) === null) {
+      e.pursuitFlight = {vx:0,vy:0};
+      e.pursuitRide = null;
+    }
+    if (e.pursuitFlight) {
+      this.advancePursuitFlight(e,sliding);
+      if (e.stun > 0) e.stun--;
+      return;
+    }
     if (!e.stun && this.encounters.updateEnemy(e)) return;
     const p = this.player;
     const dx = p.x - e.x;
     const distance = Math.abs(dx);
-    const alerted = distance <= ALERT_RANGE[e.kind];
+    if (!e.pursuing && !e.gate && !isBoss(e.kind) && !e.passive && e.encounterRole !== 'gunGuard' &&
+        dx >= PURSUIT_TRIGGER) e.pursuing = true;
+    const alerted = e.pursuing || distance <= ALERT_RANGE[e.kind];
     if (!alerted) e.reaction = null;
     const lob = this.encounters.lobLane(e);
-    const canPursue = alerted && (lob || !this.rackBetween(e.x,e.y,p.x,p.y));
+    const divided = !lob && (this.rackBetween(e.x,e.y,p.x,p.y) ||
+      (e.pursuing && p.grounded && Math.abs(p.y-e.y) > 28));
+    const canPursue = e.pursuing || (alerted && !divided);
     const turnReady = canPursue && advanceEnemyTurn(e,p,dx);
     if (!canPursue) {
       e.crossedOverhead = false;
@@ -1119,7 +1288,8 @@ class IronFistRun {
       } else if (!e.struck && attacking) {
         if (e.action === 'pistol') {
           this.fireBullet(e.x, e.y-32*actorScale(e.kind), e.face, false);
-          if (e.takenGun) e.takenGun.rounds--;
+          const gun = e.weapon?.kind === 'gun' ? e.weapon : e.takenGun;
+          if (gun) gun.rounds--;
           e.struck = true;
         } else if (e.action === 'throw') {
           if (!this.encounters.throwScrap(e))
@@ -1130,10 +1300,10 @@ class IronFistRun {
           for (const face of [-1, 1]) this.shots.push({ kind: 'wave', x: e.x + face * 12, y: FLOOR_Y, vx: face * 3.45, ttl: 116 });
           this.effect('quake', e.x, FLOOR_Y);
           e.struck = true;
-        } else if (dx * e.face >= -8 && distance <= move.reach + BODY_RADIUS &&
+        } else if (dx * e.face >= -8 && distance <= enemyReach(e,move.reach) + BODY_RADIUS &&
                    p.y > e.y - (e.action === 'sweep' ? 42 : 30) && p.y - p.h <= e.y - 7 &&
                    !this.rackBetween(e.x,e.y,p.x,p.y)) {
-          this.takeHit(move.power, e.x, true);
+          this.takeHit(enemyMeleeDamage(e,move.power), e.x, true);
           e.struck = true;
         }
       }
@@ -1148,16 +1318,17 @@ class IronFistRun {
       e.counter = 0;
       return;
     }
+    if (this.reloadPursuitGun(e)) return;
     if (e.delay > 0) e.delay--;
     const kind = e.kind;
     const foe = FOES[kind];
-    let move = foe.attack;
+    let move = e.weapon?.kind === 'gun' ? 'pistol' : e.weapon && kind === 'thrower' ? 'punch' : foe.attack;
     if (kind === 'foreman' && (e.nextSlam || distance > ENEMY_MOVES.sweep.startRange)) move = 'slam';
     if (kind === 'overseer' && e.hp <= e.maxHp / 2 &&
         (!e.openingChargeDone || distance > ENEMY_MOVES.armoredBash.startRange)) move = 'charge';
     const timing = ENEMY_MOVES[move];
-    const range = timing.startRange ?? (kind === 'suit' ? 128 : kind === 'thrower' ? (lob ? 240 : 145) : 25);
-    const reach = timing.reach;
+    const range = enemyReach(e,timing.startRange ?? (move === 'pistol' ? 128 : move === 'throw' ? (lob ? 240 : 145) : 25));
+    const reach = enemyReach(e,timing.reach);
     const countering = e.counter > 0;
     const attackRange = countering && reach !== undefined ? reach + BODY_RADIUS : range;
     if (e.reaction === null && distance <= range) e.reaction = FIRST_ATTACK_WAIT;
@@ -1166,7 +1337,8 @@ class IronFistRun {
     // A counter can start during a short slide if the strike will still reach when the slide ends.
     const inReach = distance <= attackRange &&
       (!countering || !e.recoil || Math.abs(dx - e.recoil.remaining) <= attackRange);
-    const canStart = turnReady && inReach && (countering || (!responding && e.delay === 0));
+    const inView = !e.pursuing || (e.x >= this.camera && e.x <= this.camera+CAMERA_WIDTH);
+    const canStart = turnReady && inReach && !divided && inView && (countering || (!responding && e.delay === 0));
     if (countering && !canStart && !sliding) e.counter--;
     if (!turnReady) return;
     if (dx * e.face < 0) {
@@ -1184,6 +1356,13 @@ class IronFistRun {
       if (countering) e.reaction = 0;
       if (move === 'charge') this.events.push('armorCharge');
       if (kind === 'foreman') e.nextSlam = move === 'sweep';
+    } else if (!sliding && e.pursuing) {
+      const item = this.pursuitLoot(e,PURSUIT_LOOT_RANGE);
+      const stop = divided ? 0 : Math.max(0,Math.min(attackRange-3,move === 'pistol' || move === 'throw' ? 65 : 20));
+      if (item) {
+        e.face = Math.sign(item.x-e.x) || e.face;
+        this.movePursuer(e,item.x,item.y,ITEM_REACH/2,false);
+      } else this.movePursuer(e,p.x,p.y,stop,divided);
     } else if (!sliding && distance > attackRange - 3) {
       const next = limitMachineTravel(this.machines, e, e.height, foeRadius(kind),
         clamp(e.x + e.face * foe.speed, e.min, e.max));
@@ -1287,7 +1466,7 @@ class IronFistRun {
     return drop;
   }
 
-  touchingItem(item, reach = 18) {
+  touchingItem(item, reach = ITEM_REACH) {
     const p = this.player;
     return !item.taken && (p.grounded || p.vy >= 0) && Math.abs(item.x-p.x) <= reach && p.y >= item.y-20 &&
       p.y <= item.y+1 && this.surface(p.x, p.y-1, FIST_HEIGHT+3) === item.y;
@@ -1303,11 +1482,53 @@ class IronFistRun {
     return closest;
   }
 
+  canPickUpWeapon(exchange) {
+    const p = this.player;
+    return !p.stun && !p.pitReturn && (exchange || (!p.weapon && !p.action));
+  }
+
+  pursuitLoot(e, reach) {
+    let closest = null;
+    let distance = reach;
+    for (const item of this.items) {
+      if (item.taken || item.encounterReward || item.x > this.passedX || item.y !== e.y) continue;
+      const dx = Math.abs(item.x-e.x);
+      if (dx > distance || (dx === distance && closest)) continue;
+      if (item.kind === 'bread' && e.hp >= e.maxHp) continue;
+      if (item.kind !== 'bread' && item.kind !== 'glove' &&
+          (!EQUIPMENT[item.kind] || e.weapon || e.kind === 'suit' || e.kind === 'shield' ||
+            emptyPistol(item.weapon))) continue;
+      if (this.surface((item.x+e.x)/2,e.y,e.y) === null ||
+          this.limitObstacleTravel(e,e.height,foeRadius(e.kind),item.x) !== item.x) continue;
+      closest = item;
+      distance = dx;
+    }
+    return closest;
+  }
+
+  collectPursuitItems() {
+    for (const e of this.enemies) {
+      if (!e.pursuing || e.hp <= 0 || e.passive || e.stun || e.action || e.recoil || e.pitFall ||
+          e.pursuitFlight || e.encounterPose || this.encounters.falling.has(e)) continue;
+      const item = this.pursuitLoot(e,ITEM_REACH);
+      if (!item) continue;
+      item.taken = true;
+      if (item.kind === 'bread') {
+        e.hp = Math.min(e.maxHp,e.hp+BREAD_RECOVERY);
+      } else if (item.kind === 'glove') {
+        e.gloveTicks = ENEMY_GLOVE_TICKS;
+      } else {
+        e.weapon = item.weapon || freshWeapon(item.kind);
+      }
+      this.effect('pickup',item.x,item.y-12);
+    }
+  }
+
   collectItems(exchange) {
     const p = this.player;
     for (const item of this.items) {
       if (item.taken) continue;
-      if (item.waitForExit && Math.abs(item.x - p.x) > 18) item.waitForExit = false;
+      if (item.waitForExit && Math.abs(item.x - p.x) > ITEM_REACH) item.waitForExit = false;
       // If a crate supporting an item breaks, the item belongs to the surface below.
       if (item.y < FLOOR_Y) item.y = this.surface(item.x, item.y-1, FIST_HEIGHT+3) ?? item.y;
       if (EQUIPMENT[item.kind] || !this.touchingItem(item)) continue;
@@ -1315,7 +1536,7 @@ class IronFistRun {
       if (item.kind === 'gateKey') {
         this.encounters.pickupKey();
       } else if (item.kind === 'bread') {
-        const recovered = Math.min(28, MAX_HEALTH - p.hp);
+        const recovered = Math.min(BREAD_RECOVERY, MAX_HEALTH - p.hp);
         p.hp += recovered;
         this.announce(recovered ? '面包　体力 +' + recovered : '面包　体力已满');
       } else {
@@ -1324,7 +1545,7 @@ class IronFistRun {
       }
       this.effect('pickup', item.x, item.y - 12);
     }
-    if ((p.weapon && !exchange) || (p.action && !exchange) || p.stun) return;
+    if (!this.canPickUpWeapon(exchange)) return;
     const old = p.weapon;
     let item = this.nearbyWeapon(Boolean(exchange));
     if (item) {
@@ -1419,6 +1640,7 @@ class IronFistRun {
     this.advanceMachines();
     this.updatePlayer(input);
     if (this.status !== 'active') return;
+    this.passedX = Math.max(this.passedX,p.x);
     if (this.frame % 26 === 0 && this.zone.traps?.some(pit =>
       pit.kind === 'roller' && Math.abs(p.x - rollerCenter(pit,this.frame)) < 168)) {
       this.events.push('rollerTurn');
@@ -1433,6 +1655,7 @@ class IronFistRun {
     this.updateShots();
     if (this.status !== 'active') return;
     if (!p.pitReturn) this.collectItems(this.exchangeBuffered);
+    this.collectPursuitItems();
     this.exchangeBuffered = false;
     const target = clamp(p.x - CAMERA_WIDTH * 0.39, 0, this.zone.width - CAMERA_WIDTH);
     this.camera += (target - this.camera) * 0.13;

@@ -212,7 +212,7 @@ class FighterSprites {
       const kind=entity.weapon.kind;
       const gx=hx*unit, gy=hy*unit+pivot;
       const handSlope=clamp(Math.atan2(otherY-hy,Math.max(14,otherX-hx)),-1,1);
-      this.drawPitWeapon(c,kind,gx,gy,handSlope,unit);
+      this.drawWeaponAt(c,kind,gx,gy,handSlope,unit);
       c.save();
       c.beginPath();
       c.ellipse(gx,gy,2.1,1.85,0,0,Math.PI*2);
@@ -223,7 +223,7 @@ class FighterSprites {
     c.restore();
   }
 
-  drawPitWeapon(c,kind,gx,gy,angle,unit) {
+  drawWeaponAt(c,kind,gx,gy,angle,unit,scale = 1) {
     if (kind==='gun') {
       c.save();
       c.translate(gx,gy);
@@ -235,7 +235,7 @@ class FighterSprites {
       const shape=PROP_ART[kind];
       const xx=Math.cos(angle), xy=Math.sin(angle);
       drawHandWeapon(c,this.arsenal,{
-        kind,gx,gy,xx,xy,yx:-xy,yy:xx,unit:HELD_LENGTH[kind]/shape.socket,
+        kind,gx,gy,xx,xy,yx:-xy,yy:xx,unit:scale*HELD_LENGTH[kind]/shape.socket,
         grip:(kind==='staff' ? .37 : .22)*shape.socket
       });
     }
@@ -319,6 +319,21 @@ class FighterSprites {
     if (rig) drawArmedFighter(c,atlas,this.arsenal,entity,name,rig);
     else if (entity.encounterPose === 'surrender' && !entity.moving) drawSurrender(c,atlas,artFrame,unit);
     else c.drawImage(atlas,sx,sy,sw,sh,-pivot*unit,-h,w,h);
+    if (!player && entity.weapon) {
+      const kind = entity.weapon.kind;
+      const wind = action ? enemyWindup(entity) : 0;
+      const active = action && entity.age > wind;
+      const gx = Math.min(active ? 14 : 8,w-pivot*unit-3);
+      const gy = -h*(kind === 'gun' && action ? .64 : .49);
+      const angle = kind === 'gun' ? (action ? 0 : .45) : active ? .10 : kind === 'axe' ? -.64 : -.40;
+      this.drawWeaponAt(c,kind,gx,gy,angle,unit,.85);
+    }
+    if (!player && entity.gloveTicks > 0) {
+      const glow = 1+Math.sin(frame/5)*.25;
+      c.globalAlpha *= glow*.72;
+      pixelRect(c,'#f7c16b',8,-h*.53,2,2);
+      pixelRect(c,'#f7c16b',5,-h*.53-3,1,1);
+    }
     c.restore();
   }
 }
