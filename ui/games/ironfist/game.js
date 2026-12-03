@@ -105,14 +105,17 @@ function getInput() {
 
 function showPanel(mode, kicker, title, description, buttons) {
   viewMode = mode;
+  const help = mode === 'help';
   panel.classList.toggle('pause-menu', mode === 'paused');
+  panel.classList.toggle('help-menu', help);
   cancelAnimationFrame(animation);
   resetInput();
   writeText('panel-kicker', kicker);
   writeText('panel-title', title);
   writeText('panel-text', description);
   byId('panel-text').hidden = !description;
-  byId('controls').hidden = mode !== 'help';
+  const controls = byId('controls');
+  controls.hidden = !help;
   const actions = byId('panel-actions');
   actions.replaceChildren();
   buttons.forEach(([label, callback],i) => {
@@ -132,6 +135,7 @@ function showPanel(mode, kicker, title, description, buttons) {
   });
   if (!panel.open) panel.showModal();
   actions.firstElementChild.focus({preventScroll:true});
+  if (help) controls.scrollTop = 0;
 }
 
 function showTitle() {
@@ -248,7 +252,8 @@ function handleKey(raw, down, repeat) {
     held.add(key);
     return true;
   }
-  if (repeat) return false;
+  // A repeated Escape would otherwise trigger the dialog's native cancel action.
+  if (repeat) return key==='escape' && panel.open;
   if (key==='enter' && viewMode==='title') { startGame(); return true; }
   if (viewMode==='lost' && key==='r') { retryArea(); return true; }
   if (viewMode==='paused' && (key==='p' || key==='escape')) { play(); return true; }

@@ -11,7 +11,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 body { background: var(--night); color: var(--cream); user-select: none; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible, canvas:focus-visible { outline: 2px solid #ffd995; outline-offset: 3px; }
+button:focus-visible, canvas:focus-visible, #controls:focus-visible { outline: 2px solid #ffd995; outline-offset: 3px; }
 #title {
   isolation: isolate; position: relative; height: 100%; display: flex; align-items: center;
   padding: 4vh clamp(32px,8vw,142px);
@@ -88,6 +88,14 @@ h2 { margin: 10px 0 7px; font-size: clamp(26px,3vw,40px); letter-spacing: .05em;
 #panel-text { margin: 0 0 22px; color: #d0c9bd; font-size: 14px; line-height: 1.75; }
 #controls { display: grid; grid-template-columns: max-content 1fr; gap: 10px 15px; align-items: baseline; margin: 0 0 24px; font-size: 13px; line-height: 1.45; }
 #controls dd { margin: 0; color: #e0daca; }
+
+.help-menu[open], .help-menu .panel-inner {
+  display: flex;
+  flex-direction: column;
+}
+.help-menu .panel-inner { min-height: 0; }
+.help-menu #controls { overflow-y: auto; }
+.help-menu #panel-actions { flex-shrink: 0; }
 
 .pause-menu { width: min(360px, calc(100% - 24px)); border-top-width: 3px; }
 .pause-menu::backdrop { background: rgb(12 18 27 / 57%); }
